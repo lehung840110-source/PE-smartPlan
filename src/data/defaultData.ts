@@ -3,12 +3,12 @@ import { standardFormationDiagrams } from './formationDiagrams';
 import { standardMovementsLibrary } from './movementLibrary';
 
 export const defaultSchoolSettings: SchoolSettings = {
-  schoolName: 'TRƯỜNG TH&THCS NGHĨA HIỆP',
-  departmentName: 'TỔ CHUYÊN MÔN: TIỂU HỌC',
-  teacherName: 'Lê Quốc Hưng',
+  schoolName: '',
+  departmentName: '',
+  teacherName: '',
   schoolYear: '2026 - 2027',
-  approverPrincipal: 'Võ Thị Thuận',
-  approverHead: 'Phạm Hồng Nhung'
+  approverPrincipal: '',
+  approverHead: ''
 };
 
 // SVG helper to generate crisp visual educational illustrations for GDTC textbook exercises

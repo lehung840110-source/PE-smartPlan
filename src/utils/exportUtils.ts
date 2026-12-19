@@ -542,7 +542,7 @@ export async function exportCleanWordDocxFromData(options: ExportWordDataOptions
       <table border="0" cellspacing="0" cellpadding="3" style="width: 100%; border: none; margin-top: 24pt; page-break-inside: avoid;">
         <tr>
           <td colspan="3" style="border: none; text-align: right; font-style: italic; font-size: 11pt; padding-bottom: 6pt;">
-            ${escapeHtml(approvalDate || firstPlan?.signatures?.locationDate || 'Vệ Giang, ngày 13 tháng 11 năm 2026')}
+            ${escapeHtml(approvalDate || firstPlan?.signatures?.locationDate || 'Ngày ...... tháng ...... năm 202...')}
           </td>
         </tr>
         <tr style="font-weight: bold; text-align: center; font-size: 11.5pt;">
@@ -561,9 +561,9 @@ export async function exportCleanWordDocxFromData(options: ExportWordDataOptions
           <td style="border: none; height: 50pt;"></td>
         </tr>
         <tr style="font-weight: bold; text-align: center; font-size: 11.5pt;">
-          <td style="border: none;">${escapeHtml(settings.approverPrincipal || 'Võ Thị Thuận')}</td>
-          <td style="border: none;">${escapeHtml(settings.approverHead || 'Bùi Ngọc Lâm')}</td>
-          <td style="border: none;">${escapeHtml(settings.teacherName || 'Lê Quốc Hưng')}</td>
+          <td style="border: none;">${escapeHtml(settings.approverPrincipal || '')}</td>
+          <td style="border: none;">${escapeHtml(settings.approverHead || '')}</td>
+          <td style="border: none;">${escapeHtml(settings.teacherName || '')}</td>
         </tr>
       </table>
     `;

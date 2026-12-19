@@ -203,6 +203,32 @@ export default function App() {
     ? `Tài khoản đã sử dụng hết hạn mức ${currentUserProfile?.weeklyLimit || 4} tuần. Vui lòng liên hệ Quản trị viên để được cấp thêm tuần hoặc mở VIP.`
     : null;
 
+  const LEGACY_ADMIN_VALUES = new Set([
+    'trường th&thcs nghĩa hiệp',
+    'trường tiểu học & thcs nghĩa hiệp',
+    'trường tiểu học nghĩa hiệp',
+    'tổ chuyên môn: tiểu học',
+    'lê quốc hưng',
+    'võ thị thuận',
+    'phạm hồng nhung',
+    'bùi ngọc lâm',
+  ]);
+
+  const sanitizeLegacyAdminSettings = useCallback((raw?: Partial<SchoolSettings> | null): SchoolSettings => {
+    const clean = (val?: string) => {
+      const trimmed = (val || '').trim();
+      return LEGACY_ADMIN_VALUES.has(trimmed.toLowerCase()) ? '' : trimmed;
+    };
+    return {
+      schoolName: clean(raw?.schoolName),
+      departmentName: clean(raw?.departmentName),
+      teacherName: clean(raw?.teacherName),
+      schoolYear: (raw?.schoolYear || '').trim() || '2026 - 2027',
+      approverPrincipal: clean(raw?.approverPrincipal),
+      approverHead: clean(raw?.approverHead),
+    };
+  }, []);
+
   // IndexedDB-backed State across all 5 subjects
   const [images, setImages] = useState<SgkImageItem[]>(MULTI_SUBJECT_DEFAULT_IMAGES);
   const [scenarios, setScenarios] = useState<ScenarioItem[]>(MULTI_SUBJECT_DEFAULT_SCENARIOS);
@@ -216,7 +242,7 @@ export default function App() {
         SUBJECTS_MAP[getInitialSubject()].defaultGrade,
         initialWeekVal,
         defaultSchoolSettings,
-        'Vệ Giang, ngày 22 tháng 12 năm 2026'
+        'Ngày ...... tháng ...... năm 202...'
       ),
     [initialWeekVal]
   );
@@ -425,11 +451,56 @@ export default function App() {
     setWeek(clamped);
     try {
       localStorage.setItem('smartplan_current_week', String(clamped));
+      localStorage.setItem(`smartplan_week_${activeSubject}`, String(clamped));
       setAppStateDB('smartplan_current_week', clamped);
     } catch {
       // ignore
     }
-    showToast(`Đã chuyển sang Tuần ${clamped}!`);
+
+    const cfg = SUBJECTS_MAP[activeSubject];
+    const targetGrade = cfg.grades.includes(grade as PrimaryGrade) ? (grade as PrimaryGrade) : cfg.defaultGrade;
+    const existingForWeek = Object.values(allMasterPlans).find(
+      (p) => p.subject === activeSubject && Number(p.week) === clamped && Number(p.grade) === Number(targetGrade)
+    );
+    const nextPlan =
+      existingForWeek ||
+      buildSubjectMasterPlan(
+        activeSubject,
+        targetGrade,
+        clamped,
+        schoolSettings,
+        'Ngày ...... tháng ...... năm 202...'
+      );
+    setCurrentMasterPlan(nextPlan);
+    setGrade(nextPlan.grade);
+    setLessonNum(nextPlan.lessonNum);
+    setTopic(nextPlan.topic);
+    setTitle(nextPlan.title);
+    setLessonRows(JSON.parse(JSON.stringify(nextPlan.rows)));
+    showToast(`Đã chuyển sang Tuần ${clamped} · Môn ${cfg.name} (Khối ${targetGrade})!`);
+  };
+
+  const handleChangeGrade = (nextGrade: PrimaryGrade) => {
+    const cfg = SUBJECTS_MAP[activeSubject];
+    if (!cfg.grades.includes(nextGrade)) return;
+    setGrade(nextGrade);
+    const existingForGrade = Object.values(allMasterPlans).find(
+      (p) => p.subject === activeSubject && Number(p.week) === Number(week) && Number(p.grade) === Number(nextGrade)
+    );
+    const nextPlan =
+      existingForGrade ||
+      buildSubjectMasterPlan(
+        activeSubject,
+        nextGrade,
+        week,
+        schoolSettings,
+        'Ngày ...... tháng ...... năm 202...'
+      );
+    setCurrentMasterPlan(nextPlan);
+    setLessonNum(nextPlan.lessonNum);
+    setTopic(nextPlan.topic);
+    setTitle(nextPlan.title);
+    setLessonRows(JSON.parse(JSON.stringify(nextPlan.rows)));
   };
 
   const handleSaveCurrentWeekToCloud = async () => {
@@ -519,8 +590,10 @@ export default function App() {
         setScenarios(mergedScenarios);
         await saveScenariosDB(mergedScenarios);
 
-        const storedSettings = await getAppStateDB('school_settings', defaultSchoolSettings);
-        setSchoolSettings(storedSettings);
+        const rawStoredSettings = await getAppStateDB('school_settings', defaultSchoolSettings);
+        const sanitizedSettings = sanitizeLegacyAdminSettings(rawStoredSettings);
+        setSchoolSettings(sanitizedSettings);
+        await setAppStateDB('school_settings', sanitizedSettings);
 
         const savedSubject = (await getAppStateDB('smartplan_active_subject', getInitialSubject())) as SubjectId;
         const resolvedSubject = VALID_SUBJECTS.includes(savedSubject) ? savedSubject : 'dao_duc';
@@ -539,8 +612,8 @@ export default function App() {
           resolvedSubject,
           cfg.defaultGrade,
           resolvedWeek,
-          storedSettings,
-          'Vệ Giang, ngày 22 tháng 12 năm 2026'
+          sanitizedSettings,
+          'Ngày ...... tháng ...... năm 202...'
         );
         setCurrentMasterPlan(freshPlan);
         setWeek(resolvedWeek);
@@ -606,16 +679,18 @@ export default function App() {
     }
 
     const cfg = SUBJECTS_MAP[nextSubject];
-    const existingKey = Object.keys(allMasterPlans).find((k) => k.startsWith(`${nextSubject}_`));
-    const nextPlan = existingKey
-      ? allMasterPlans[existingKey]
-      : buildSubjectMasterPlan(
-          nextSubject,
-          cfg.defaultGrade,
-          week,
-          schoolSettings,
-          'Vệ Giang, ngày 22 tháng 12 năm 2026'
-        );
+    const existingForWeek = Object.values(allMasterPlans).find(
+      (p) => p.subject === nextSubject && Number(p.week) === Number(week) && Number(p.grade) === Number(cfg.defaultGrade)
+    );
+    const nextPlan =
+      existingForWeek ||
+      buildSubjectMasterPlan(
+        nextSubject,
+        cfg.defaultGrade,
+        week,
+        schoolSettings,
+        'Ngày ...... tháng ...... năm 202...'
+      );
 
     setCurrentMasterPlan(nextPlan);
     setGrade(nextPlan.grade);
@@ -623,7 +698,7 @@ export default function App() {
     setTopic(nextPlan.topic);
     setTitle(nextPlan.title);
     setLessonRows(JSON.parse(JSON.stringify(nextPlan.rows)));
-    showToast(`Đã chuyển sang bộ môn ${cfg.name} (Khối ${cfg.grades.join(', ')})!`);
+    showToast(`Đã chuyển sang môn ${cfg.name} · Tuần ${week} (Khối ${nextPlan.grade})!`);
   };
 
   // Synchronized Plan Updater
@@ -697,8 +772,9 @@ export default function App() {
 
   const handleRestoreBackupPayload = (backup: Partial<SmartPlanBackupPayload>) => {
     if (backup.schoolSettings) {
-      setSchoolSettings(backup.schoolSettings);
-      setAppStateDB('school_settings', backup.schoolSettings);
+      const cleaned = sanitizeLegacyAdminSettings(backup.schoolSettings);
+      setSchoolSettings(cleaned);
+      setAppStateDB('school_settings', cleaned);
     }
     if (backup.tableConfig) {
       handleChangeTableConfig(backup.tableConfig);
@@ -747,7 +823,7 @@ export default function App() {
       cfg.defaultGrade,
       16,
       defaultSchoolSettings,
-      'Vệ Giang, ngày 22 tháng 12 năm 2026'
+      'Ngày ...... tháng ...... năm 202...'
     );
 
     setImages(MULTI_SUBJECT_DEFAULT_IMAGES);
@@ -1026,7 +1102,14 @@ export default function App() {
     showToast(`Đã nạp đầy đủ bộ học liệu chuẩn SGK môn ${SUBJECTS_MAP[activeSubject].name}!`);
   };
 
-  const savedPlansCount = Object.keys(allMasterPlans).length;
+  // Strictly scope saved plans badge to the currently selected subject and active week
+  const savedPlansCount = useMemo(
+    () =>
+      Object.values(allMasterPlans).filter(
+        (p) => p.subject === activeSubject && Number(p.week) === Number(week)
+      ).length,
+    [allMasterPlans, activeSubject, week]
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 antialiased font-sans">
@@ -1423,6 +1506,8 @@ export default function App() {
                 setActiveTab('tab-scan');
                 showToast(`Chuyển sang Quét & Bóc Tách SGK${targetGrade ? ` Khối ${targetGrade}` : ''}!`);
               }}
+              onChangeWeek={handleChangeWeek}
+              onChangeGrade={handleChangeGrade}
               canExportWordPdf={isAdmin || featureFlags.enableWordPdfExport}
               canCustomizeColumns={isAdmin || featureFlags.enableColumnCustomizer}
               quotaBlockedReason={quotaBlockedReason}
@@ -1704,7 +1789,7 @@ export default function App() {
                     <li>
                       Dán <strong>{authErrorDialog.currentHost}</strong> và bấm <strong>Add</strong>.
                     </li>
-                    <li>Quay lại đây và bấm Đăng nhập bằng tài khoản Admin (lehung840110@gmail.com).</li>
+                    <li>Quay lại đây và bấm Đăng nhập bằng tài khoản Google của thầy/cô.</li>
                   </ol>
                 </div>
               )}

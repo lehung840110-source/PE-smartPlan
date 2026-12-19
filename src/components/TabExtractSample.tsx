@@ -58,7 +58,7 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
       g,
       currentMasterPlan.week || 10,
       schoolSettings,
-      currentMasterPlan.signatures?.locationDate || 'Vệ Giang, ngày 13 tháng 11 năm 2026'
+      currentMasterPlan.signatures?.locationDate || 'Ngày ...... tháng ...... năm 202...'
     );
     setCurrentMasterPlan(sample);
     showToast(`Đã nạp Giáo án mẫu chuẩn ${subjectCfg.name} Khối ${g} (CV 2345)!`);

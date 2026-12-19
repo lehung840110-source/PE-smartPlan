@@ -512,39 +512,50 @@ export const BackupDriveModal: React.FC<BackupDriveModalProps> = ({
             )}
           </div>
 
-          {/* Row 3: Cloud-Saved Weeks Library (Firestore) */}
-          {user && cloudPlans.length > 0 && (
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
-              <h3 className="text-sm font-extrabold text-slate-900">
-                Giáo Án Tuần Đã Lưu Trên Cloud ({cloudPlans.length})
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {cloudPlans.map((p) => (
-                  <div
-                    key={p.cloudId}
-                    className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 truncate">
-                        {SUBJECTS_MAP[p.subject]?.shortName || p.subject} · Lớp {p.grade} · Tuần {p.week}
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">{p.title}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onLoadCloudPlan(p);
-                        onClose();
-                      }}
-                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
-                    >
-                      Mở tuần này
-                    </button>
-                  </div>
-                ))}
+          {/* Row 3: Cloud-Saved Weeks Library (Firestore - scoped to active subject & current week) */}
+          {user &&
+            cloudPlans.filter(
+              (p) => p.subject === activeSubject && Number(p.week) === Number(currentWeek)
+            ).length > 0 && (
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Giáo Án Đã Lưu Trên Cloud · {SUBJECTS_MAP[activeSubject].name} · Tuần {currentWeek} (
+                  {
+                    cloudPlans.filter(
+                      (p) => p.subject === activeSubject && Number(p.week) === Number(currentWeek)
+                    ).length
+                  }
+                  )
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {cloudPlans
+                    .filter((p) => p.subject === activeSubject && Number(p.week) === Number(currentWeek))
+                    .map((p) => (
+                      <div
+                        key={p.cloudId}
+                        className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">
+                            {SUBJECTS_MAP[p.subject]?.shortName || p.subject} · Khối {p.grade} · Tuần {p.week}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">{p.title}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onLoadCloudPlan(p);
+                            onClose();
+                          }}
+                          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                        >
+                          Mở khối {p.grade}
+                        </button>
+                      </div>
+                    ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
         </div>
       </div>
     </div>

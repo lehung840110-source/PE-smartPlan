@@ -902,7 +902,7 @@ export function splitAndBalanceExistingRows(
 }
 
 /**
- * Automatically creates a new lesson plan based on the Master Template (Tuần 8 Nghĩa Hiệp),
+ * Automatically creates a new lesson plan based on the standard Master Template,
  * generating 7 balanced rows with separated 3.1, 3.2, 3.3 and 100-120 words in Cột GV.
  */
 export function generateNextWeekPlan(

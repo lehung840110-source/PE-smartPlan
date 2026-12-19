@@ -12,7 +12,7 @@ export interface WeekDateInfo {
   startDateStr: string;   // DD/MM/YYYY
   endDateStr: string;     // DD/MM/YYYY
   dateRangeText: string;  // "Từ ngày DD/MM/YYYY đến ngày DD/MM/YYYY"
-  approvalDateText: string; // "Vệ Giang, ngày DD tháng MM năm YYYY"
+  approvalDateText: string; // "Ngày DD tháng MM năm YYYY"
 }
 
 export interface WeeklyGradePpctInfo {
@@ -53,7 +53,7 @@ export function getWeekDateInfo(week: number, baseYear: number = 2026): WeekDate
   const dateRangeText = isSameMonth
     ? `Từ ngày ${pad(monDate.getDate())}-${pad(friDate.getDate())} tháng ${pad(friDate.getMonth() + 1)} năm ${friDate.getFullYear()}`
     : `Từ ngày ${dMon} đến ngày ${dFri}`;
-  const approvalDateText = `Vệ Giang, ngày ${pad(friDate.getDate())} tháng ${pad(friDate.getMonth() + 1)} năm ${friDate.getFullYear()}`;
+  const approvalDateText = `Ngày ${pad(friDate.getDate())} tháng ${pad(friDate.getMonth() + 1)} năm ${friDate.getFullYear()}`;
 
   return {
     week,

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Check, School, User, Award } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Check, School, Award } from 'lucide-react';
 import { SchoolSettings } from '../types/gdtc';
 
 interface SettingsModalProps {
@@ -17,37 +17,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [form, setForm] = useState<SchoolSettings>(settings);
 
+  useEffect(() => {
+    if (isOpen) {
+      setForm(settings);
+    }
+  }, [isOpen, settings]);
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave(form);
+    onSave({
+      schoolName: form.schoolName.trim(),
+      departmentName: form.departmentName.trim(),
+      teacherName: form.teacherName.trim(),
+      schoolYear: form.schoolYear.trim() || '2026 - 2027',
+      approverPrincipal: form.approverPrincipal.trim(),
+      approverHead: form.approverHead.trim(),
+    });
     onClose();
   };
 
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200">
-        <div className="flex justify-between items-center border-b border-slate-100 pb-3 mb-4">
+        <div className="flex justify-between items-center border-b border-slate-100 pb-3 mb-3">
           <div className="flex items-center gap-2">
             <School className="w-5 h-5 text-blue-600" />
             <h3 className="font-bold text-slate-900 text-base">Cài Đặt Thông Tin Đơn Vị & Giáo Viên</h3>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1">
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1">
             <X className="w-5 h-5" />
           </button>
         </div>
 
+        <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2 mb-4">
+          Tất cả các trường đều <strong className="text-slate-700">không bắt buộc</strong>. Thầy/cô có thể để trống khi trải nghiệm hoặc chỉ điền những mục muốn hiển thị khi in giáo án.
+        </p>
+
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Tên Đơn Vị / Trường Học</label>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Tên Đơn Vị / Trường Học <span className="font-normal text-slate-400">(không bắt buộc)</span>
+            </label>
             <input
               type="text"
               value={form.schoolName}
               onChange={(e) => setForm({ ...form, schoolName: e.target.value })}
               className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
-              placeholder="VD: TRƯỜNG TIỂU HỌC NGHĨA HIỆP"
-              required
+              placeholder="VD: Trường Tiểu học ..."
             />
           </div>
 
@@ -59,8 +77,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 value={form.departmentName}
                 onChange={(e) => setForm({ ...form, departmentName: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
-                placeholder="VD: TỔ TIỂU HỌC"
-                required
+                placeholder="VD: Tổ chuyên môn ..."
               />
             </div>
             <div>
@@ -71,26 +88,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => setForm({ ...form, schoolYear: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
                 placeholder="VD: 2026 - 2027"
-                required
               />
             </div>
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Họ & Tên Giáo Viên Giảng Dạy</label>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Họ & Tên Giáo Viên Giảng Dạy <span className="font-normal text-slate-400">(không bắt buộc)</span>
+            </label>
             <input
               type="text"
               value={form.teacherName}
               onChange={(e) => setForm({ ...form, teacherName: e.target.value })}
               className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none font-semibold text-blue-900"
-              placeholder="VD: LÊ QUỐC HƯNG"
-              required
+              placeholder="Nhập họ và tên giáo viên (nếu muốn in)"
             />
           </div>
 
           <div className="pt-2 border-t border-slate-100">
             <p className="font-semibold text-slate-800 mb-2 flex items-center gap-1.5">
-              <Award className="w-4 h-4 text-amber-500" /> Cán Bộ Duyệt Giáo Án
+              <Award className="w-4 h-4 text-amber-500" /> Cán Bộ Duyệt Giáo Án <span className="font-normal text-slate-400">(tùy chọn)</span>
             </p>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -100,7 +117,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   value={form.approverPrincipal}
                   onChange={(e) => setForm({ ...form, approverPrincipal: e.target.value })}
                   className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
-                  placeholder="VD: Võ Thị Thuận"
+                  placeholder="Nhập tên BGH (tùy chọn)"
                 />
               </div>
               <div>
@@ -110,7 +127,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   value={form.approverHead}
                   onChange={(e) => setForm({ ...form, approverHead: e.target.value })}
                   className="w-full border border-slate-300 rounded-lg p-2.5 focus:border-blue-500 focus:outline-none"
-                  placeholder="VD: Bùi Ngọc Lâm"
+                  placeholder="Nhập tên Tổ trưởng (tùy chọn)"
                 />
               </div>
             </div>

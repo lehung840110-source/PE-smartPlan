@@ -388,8 +388,8 @@ export function buildDefault10SlideDeck(params: {
       subtitle: `${subj.fullOfficialName.toUpperCase()} · LỚP ${grade} · TUẦN ${week}`,
       bullets: [
         `Chủ đề: ${topic}`,
-        `Đơn vị: ${schoolName || 'TRƯỜNG TH&THCS NGHĨA HIỆP'}`,
-        `Giáo viên giảng dạy: ${teacherName || 'Lê Quốc Hưng'}`,
+        ...(schoolName?.trim() ? [`Đơn vị: ${schoolName.trim()}`] : []),
+        ...(teacherName?.trim() ? [`Giáo viên giảng dạy: ${teacherName.trim()}`] : []),
       ],
       imageUrl: img1?.imgUrl,
       imageCaption: img1?.title,

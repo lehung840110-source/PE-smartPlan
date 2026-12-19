@@ -45,12 +45,14 @@ export const MediaCommsModal: React.FC<MediaCommsModalProps> = ({
   const subjectCfg = SUBJECTS_MAP[activeSubject];
 
   const buildDefaultPost = (template: 'gioi_thieu' | 'chia_se_tuan' | 'thu_cam_on') => {
-    const teacher = schoolSettings.teacherName || 'Lê Quốc Hưng';
-    const school = schoolSettings.schoolName || 'TRƯỜNG TH&THCS NGHĨA HIỆP';
+    const teacher = schoolSettings.teacherName.trim() || 'Giáo viên bộ môn';
+    const school = schoolSettings.schoolName.trim();
+    const unitLine = school ? `Đơn vị: ${school}\n` : '';
+    const signOff = school ? `${teacher} - ${school}` : teacher;
     if (template === 'chia_se_tuan') {
       return `KẾ HOẠCH BÀI DẠY ${subjectCfg.fullOfficialName.toUpperCase()} - TUẦN ${week} (LỚP ${grade})\n\n` +
         `Bài dạy: ${lessonTitle}\n` +
-        `Đơn vị: ${school}\n` +
+        unitLine +
         `Giáo viên biên soạn: ${teacher}\n\n` +
         `Giáo án được biên soạn theo mẫu 2 cột chuẩn Công văn 2345 (GDPT 2018), tích hợp hình ảnh SGK trực quan và các nội dung giáo dục kỹ năng sống, quyền con người, chuyển đổi số.\n` +
         `Quý thầy cô đồng nghiệp cần tham khảo hoặc trao đổi chuyên môn xin nhắn trực tiếp qua Zalo/Facebook!`;
@@ -59,14 +61,14 @@ export const MediaCommsModal: React.FC<MediaCommsModalProps> = ({
       return `Kính gửi quý Thầy/Cô đồng nghiệp,\n\n` +
         `Cảm ơn quý Thầy/Cô đã quan tâm và đồng hành cùng bộ công cụ soạn Kế hoạch bài dạy Smart Plan 2.0 (5 bộ môn: Âm nhạc, Mỹ thuật, Lịch sử & Địa lí, Tự nhiên & Xã hội, Đạo đức).\n` +
         `Kính chúc quý Thầy/Cô nhiều sức khỏe và có những tiết dạy sinh động, hiệu quả!\n\n` +
-        `Trân trọng,\n${teacher} - ${school}`;
+        `Trân trọng,\n${signOff}`;
     }
     return `SMART PLAN 2.0 - BỘ CÔNG CỤ SOẠN GIÁO ÁN 5 MÔN TIỂU HỌC CHUẨN CV 2345\n\n` +
       `Hỗ trợ trọn bộ 5 môn: Âm nhạc · Mỹ thuật · Lịch sử & Địa lí · Tự nhiên & Xã hội · Đạo đức.\n` +
       `- Mẫu giáo án 2 cột chuẩn (tùy chọn linh hoạt 2/3/4 cột theo nhu cầu giáo viên)\n` +
       `- Tích hợp Kho Học Liệu & Bóc tách hình ảnh trực tiếp từ SGK\n` +
       `- Xuất file Word (.doc) và In PDF sẵn khung ký duyệt BGH - Tổ trưởng - GVBM\n\n` +
-      `Chia sẻ từ: GV ${teacher} (${school})`;
+      `Chia sẻ từ: ${signOff}`;
   };
 
   const [headline, setHeadline] = useState(`SMART PLAN 2.0 · ${subjectCfg.name.toUpperCase()} TUẦN ${week}`);
@@ -167,7 +169,7 @@ export const MediaCommsModal: React.FC<MediaCommsModalProps> = ({
     ctx.fillStyle = '#93c5fd';
     ctx.font = 'bold 24px sans-serif';
     ctx.fillText(
-      `${(schoolSettings.schoolName || 'TRƯỜNG TH&THCS NGHĨA HIỆP').toUpperCase()}  ·  GDPT 2018 · CV 2345`,
+      `${schoolSettings.schoolName.trim() ? `${schoolSettings.schoolName.trim().toUpperCase()}  ·  ` : ''}GDPT 2018 · CV 2345`,
       64,
       115
     );
@@ -201,7 +203,9 @@ export const MediaCommsModal: React.FC<MediaCommsModalProps> = ({
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 24px sans-serif';
     ctx.fillText(
-      `Giáo viên: ${schoolSettings.teacherName || 'Lê Quốc Hưng'}  |  Smart Plan 2.0`,
+      schoolSettings.teacherName.trim()
+        ? `Giáo viên: ${schoolSettings.teacherName.trim()}  |  Smart Plan 2.0`
+        : 'Smart Plan 2.0 · Hệ thống soạn giảng 5 bộ môn',
       64,
       595
     );
@@ -359,7 +363,7 @@ export const MediaCommsModal: React.FC<MediaCommsModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] font-bold text-blue-300 uppercase">
-                {schoolSettings.schoolName || 'TRƯỜNG TH&THCS NGHĨA HIỆP'} · CV 2345
+                {schoolSettings.schoolName.trim() ? `${schoolSettings.schoolName.trim()} · ` : ''}GDPT 2018 · CV 2345
               </p>
               <h4 className="font-extrabold text-base leading-snug">{headline}</h4>
               <div className="p-3 rounded-xl bg-white/10 border border-white/15 space-y-1">
@@ -372,7 +376,7 @@ export const MediaCommsModal: React.FC<MediaCommsModalProps> = ({
                 </p>
               </div>
               <p className="text-[11px] text-slate-300 font-semibold">
-                GV: {schoolSettings.teacherName || 'Lê Quốc Hưng'} · Smart Plan 2.0
+                {schoolSettings.teacherName.trim() ? `GV: ${schoolSettings.teacherName.trim()} · ` : ''}Smart Plan 2.0
               </p>
             </div>
 

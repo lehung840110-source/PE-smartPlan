@@ -5,8 +5,6 @@ import { standardFormationDiagrams } from './formationDiagrams';
 /**
  * Authoritative Master Lesson Plans for Week 10 (Tuần 10)
  * Thời gian: Từ ngày 09-13 tháng 11 năm 2026
- * GV: Lê Quốc Hưng - Trường TH & THCS Nghĩa Hiệp
- * BGH: Võ Thị Thuận | TTCM: Bùi Ngọc Lâm
  */
 export const masterPlansTuan10: Record<string, MasterPlanItem> = {
   // ==========================================
@@ -123,10 +121,10 @@ export const masterPlansTuan10: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh nắm vững kỹ thuật động tác bụng, thực hiện nhịp nhàng và hào hứng tham gia trò chơi.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 13 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 13 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     }
   },
 
@@ -244,10 +242,10 @@ export const masterPlansTuan10: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh đã thực hiện liên hoàn 3 động tác chân, vặn mình, bụng tương đối thuần thục và đều đẹp.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 13 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 13 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     }
   },
 
@@ -365,10 +363,10 @@ export const masterPlansTuan10: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh nắm vững kỹ thuật động tác chân, phối hợp nhịp nhàng với 2 động tác vươn thở và tay.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 13 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 13 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     }
   },
 
@@ -486,10 +484,10 @@ export const masterPlansTuan10: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh khối 3 thực hiện liên hoàn 3 động tác rất đều, đẹp và thuần thục.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 13 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 13 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     }
   },
 
@@ -607,10 +605,10 @@ export const masterPlansTuan10: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh lớp 5 tiếp thu nhanh kỹ thuật động tác toàn thân với gậy, tập luyện an toàn và hào hứng.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 13 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 13 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     }
   },
 
@@ -728,10 +726,10 @@ export const masterPlansTuan10: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh khối 5 thực hiện các động tác với gậy rất thuần thục, tư thế đẹp và đều.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 13 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 13 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     }
   },
 
@@ -845,10 +843,10 @@ export const masterPlansTuan10: Record<string, MasterPlanItem> = {
     ],
     postLessonAdjustment: 'Học sinh hoàn thành xuất sắc các động tác thể dục với gậy, đồng diễn đều và đẹp mắt.',
     signatures: {
-      locationDate: 'Vệ Giang, ngày 13 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 13 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     }
   }
 };

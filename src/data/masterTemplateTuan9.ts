@@ -4,8 +4,6 @@ import { standardFormationDiagrams } from './formationDiagrams';
 /**
  * Authoritative Master Lesson Plans for Week 9 (Tuần 9)
  * Thời gian: Từ ngày 02-06 tháng 11 năm 2026
- * GV: Lê Quốc Hưng - Trường TH & THCS Nghĩa Hiệp
- * BGH: Võ Thị Thuận | TTCM: Bùi Ngọc Lâm
  */
 export const masterPlansTuan9: Record<string, MasterPlanItem> = {
   // ==========================================
@@ -42,10 +40,10 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
       environmentalEducation: 'Giữ vệ sinh sân bãi sạch sẽ.'
     },
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     },
     locationEquipment: {
       location: 'Sân trường bằng phẳng, sạch sẽ, thoáng mát.',
@@ -153,10 +151,10 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
       environmentalEducation: 'Bảo vệ môi trường sân trường sạch sẽ, không xả rác.'
     },
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     },
     locationEquipment: {
       location: 'Sân trường bằng phẳng, râm mát, an toàn.',
@@ -264,10 +262,10 @@ export const masterPlansTuan9: Record<string, MasterPlanItem> = {
       environmentalEducation: 'Bảo quản dụng cụ thể thao cẩn thận, sắp xếp gậy ngay ngắn vào giá sau giờ học.'
     },
     signatures: {
-      locationDate: 'Vệ Giang, ngày 06 tháng 11 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày 06 tháng 11 năm 2026',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     },
     locationEquipment: {
       location: 'Sân trường hoặc nhà đa năng thoáng đãng, bằng phẳng.',

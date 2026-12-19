@@ -1673,9 +1673,9 @@ export function buildSubjectMasterPlan(
       },
       signatures: {
         locationDate: customApprovalDate,
-        bgh: settings.approverPrincipal || 'Võ Thị Thuận',
-        headTeacher: settings.approverHead || 'Phạm Hồng Nhung',
-        teacher: settings.teacherName || 'Lê Quốc Hưng'
+        bgh: settings.approverPrincipal || '',
+        headTeacher: settings.approverHead || '',
+        teacher: settings.teacherName || ''
       },
       locationEquipment: {
         location: cfg.defaultLocation,
@@ -1758,9 +1758,9 @@ export function buildSubjectMasterPlan(
       },
       signatures: {
         locationDate: customApprovalDate,
-        bgh: settings.approverPrincipal || 'Võ Thị Thuận',
-        headTeacher: settings.approverHead || 'Phạm Hồng Nhung',
-        teacher: settings.teacherName || 'Lê Quốc Hưng'
+        bgh: settings.approverPrincipal || '',
+        headTeacher: settings.approverHead || '',
+        teacher: settings.teacherName || ''
       },
       locationEquipment: {
         location: cfg.defaultLocation,
@@ -1844,9 +1844,9 @@ export function buildSubjectMasterPlan(
     },
     signatures: {
       locationDate: customApprovalDate,
-      bgh: settings.approverPrincipal || 'Võ Thị Thuận',
-      headTeacher: settings.approverHead || 'Phạm Hồng Nhung',
-      teacher: settings.teacherName || 'Lê Quốc Hưng'
+      bgh: settings.approverPrincipal || '',
+      headTeacher: settings.approverHead || '',
+      teacher: settings.teacherName || ''
     },
     locationEquipment: {
       location: cfg.defaultLocation,

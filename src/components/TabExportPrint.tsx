@@ -20,6 +20,7 @@ import {
 import { ColumnLayoutSelector } from './ColumnLayoutSelector';
 import { setAppStateDB } from '../utils/db';
 import { exportWordDocument } from '../utils/exportUtils';
+import { getWeekDateInfo } from '../utils/academicCalendar';
 import {
   Printer,
   ShieldCheck,
@@ -54,6 +55,8 @@ interface TabExportPrintProps {
   onUpdateMasterPlan?: (updated: MasterPlanItem) => void;
   onNavigateToLibrary?: () => void;
   onNavigateToScan?: (targetGrade?: number, lessonTitle?: string) => void;
+  onChangeWeek?: (nextWeek: number) => void;
+  onChangeGrade?: (nextGrade: PrimaryGrade) => void;
   canExportWordPdf?: boolean;
   canCustomizeColumns?: boolean;
   quotaBlockedReason?: string | null;
@@ -75,12 +78,15 @@ function parseRowHeading(row: LessonRow, includeDuration: boolean): { title: str
 export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   activeSubject,
   week: initialWeek,
+  grade: initialGrade,
   schoolSettings,
   currentMasterPlan,
   onUpdateMasterPlanItem,
   tableConfig,
   onChangeTableConfig,
   showToast,
+  onChangeWeek,
+  onChangeGrade,
   canExportWordPdf = true,
   canCustomizeColumns = true,
   quotaBlockedReason = null,
@@ -89,41 +95,41 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   const subjectCfg = SUBJECTS_MAP[activeSubject];
 
   const [selectedWeek, setSelectedWeek] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem(`smartplan_week_${activeSubject}`);
-      if (saved) {
-        const parsed = parseInt(saved, 10);
-        if (!isNaN(parsed) && parsed >= 1 && parsed <= 35) return parsed;
-      }
-    } catch {
-      // ignore
-    }
-    return initialWeek || currentMasterPlan?.week || 10;
+    if (initialWeek >= 1 && initialWeek <= 35) return initialWeek;
+    return currentMasterPlan?.week || 16;
   });
 
-  const [selectedGradeTab, setSelectedGradeTab] = useState<PrimaryGrade>(subjectCfg.defaultGrade);
+  // Always stay synced to the single active week selected in the workspace
+  useEffect(() => {
+    if (initialWeek >= 1 && initialWeek <= 35 && initialWeek !== selectedWeek) {
+      setSelectedWeek(initialWeek);
+    }
+  }, [initialWeek, selectedWeek]);
 
-  // Sync grade tab when activeSubject changes
+  const [selectedGradeTab, setSelectedGradeTab] = useState<PrimaryGrade>(() =>
+    subjectCfg.grades.includes(initialGrade as PrimaryGrade)
+      ? (initialGrade as PrimaryGrade)
+      : subjectCfg.defaultGrade
+  );
+
+  // Sync grade tab when activeSubject or external grade changes
   useEffect(() => {
     const cfg = SUBJECTS_MAP[activeSubject];
-    if (!cfg.grades.includes(selectedGradeTab)) {
+    if (cfg.grades.includes(initialGrade as PrimaryGrade)) {
+      setSelectedGradeTab(initialGrade as PrimaryGrade);
+    } else if (!cfg.grades.includes(selectedGradeTab)) {
       setSelectedGradeTab(cfg.defaultGrade);
     }
-  }, [activeSubject, selectedGradeTab]);
+  }, [activeSubject, initialGrade]);
+
+  const weekInfo = useMemo(() => getWeekDateInfo(selectedWeek), [selectedWeek]);
 
   const customDateRange =
     selectedWeek === 16
       ? 'Từ ngày 21/12/2026 đến ngày 25/12/2026'
-      : selectedWeek === 9
-      ? 'Từ ngày 02-06 tháng 11 năm 2026'
-      : `Tuần học thứ ${selectedWeek} · Năm học ${schoolSettings.schoolYear || '2026 - 2027'}`;
+      : weekInfo.dateRangeText || `Tuần học thứ ${selectedWeek} · Năm học ${schoolSettings.schoolYear || '2026 - 2027'}`;
 
-  const customApprovalDate =
-    selectedWeek === 16
-      ? 'Thứ ba, ngày 22 tháng 12 năm 2026'
-      : selectedWeek === 9
-      ? 'Vệ Giang, ngày 06 tháng 11 năm 2026'
-      : 'Vệ Giang, ngày 13 tháng 11 năm 2026';
+  const customApprovalDate = weekInfo.approvalDateText || 'Ngày ...... tháng ...... năm 202...';
 
   const scheduleStorageKey = `smartplan_schedule_${activeSubject}_w${selectedWeek}`;
   const plansStorageKey = `smartplan_plans_${activeSubject}_w${selectedWeek}`;
@@ -168,8 +174,12 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       buildSubjectMasterPlan(activeSubject, g, selectedWeek, schoolSettings, customApprovalDate, 0)
     );
 
-    if (currentMasterPlan && currentMasterPlan.subject === activeSubject) {
-      const matchIdx = baselineList.findIndex((p) => p.grade === currentMasterPlan.grade);
+    if (
+      currentMasterPlan &&
+      currentMasterPlan.subject === activeSubject &&
+      Number(currentMasterPlan.week) === Number(selectedWeek)
+    ) {
+      const matchIdx = baselineList.findIndex((p) => Number(p.grade) === Number(currentMasterPlan.grade));
       if (matchIdx >= 0 && currentMasterPlan.rows && currentMasterPlan.rows.length > 0) {
         baselineList[matchIdx] = {
           ...baselineList[matchIdx],
@@ -203,9 +213,21 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     setPlansByGrade(baselineList);
   }, [activeSubject, selectedWeek, plansStorageKey, schoolSettings, customApprovalDate, currentMasterPlan]);
 
+  // Strictly separate schedule rows for the currently selected grade only
+  const gradeScheduleRows = useMemo(() => {
+    const filtered = weeklyScheduleRows.filter((row) => Number(row.grade) === Number(selectedGradeTab));
+    if (filtered.length > 0) return filtered;
+    return buildSubjectWeeklySchedule(activeSubject, selectedWeek).filter(
+      (row) => Number(row.grade) === Number(selectedGradeTab)
+    );
+  }, [weeklyScheduleRows, selectedGradeTab, activeSubject, selectedWeek]);
+
+  const activePlan = plansByGrade.find((p) => p.grade === selectedGradeTab) || plansByGrade[0];
+
   const auditReport: SubjectAuditReport = useMemo(() => {
-    return auditSubjectCurriculumSync(activeSubject, plansByGrade, weeklyScheduleRows, selectedWeek);
-  }, [activeSubject, plansByGrade, weeklyScheduleRows, selectedWeek]);
+    const scopedPlans = activePlan ? [activePlan] : plansByGrade;
+    return auditSubjectCurriculumSync(activeSubject, scopedPlans, gradeScheduleRows, selectedWeek);
+  }, [activeSubject, activePlan, plansByGrade, gradeScheduleRows, selectedWeek]);
 
   const handleAutoSyncAllCurriculum = () => {
     const cfg = SUBJECTS_MAP[activeSubject];
@@ -232,7 +254,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       });
     }
 
-    showToast(`Đã đồng bộ 100% Lịch báo giảng & Giáo án chuẩn SGK ${cfg.name} (Khối ${cfg.grades.join(', ')})!`);
+    showToast(`Đã đồng bộ 100% Lịch báo giảng & Giáo án chuẩn SGK ${cfg.name} · Khối ${selectedGradeTab} · Tuần ${selectedWeek}!`);
     setIsAuditModalOpen(false);
   };
 
@@ -376,8 +398,6 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     showToast(`Đã xuất file Word "${safeName}" thành công!`);
   };
 
-  const activePlan = plansByGrade.find((p) => p.grade === selectedGradeTab) || plansByGrade[0];
-
   return (
     <div className="space-y-5">
       {/* Top Banner & Control Center */}
@@ -386,14 +406,14 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <Printer className={`w-5 h-5 ${subjectCfg.accentText}`} />
-              6. Xem Trước & In Kế Hoạch Dạy Học · {subjectCfg.name} (Khối {subjectCfg.grades.join(', ')})
+              6. Xem Trước & In Kế Hoạch Dạy Học · {subjectCfg.name} · Khối {selectedGradeTab} · Tuần {selectedWeek}
             </h2>
             <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 text-xs font-bold rounded-lg flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" /> Đồng bộ SGK: {auditReport.overallSyncRate}%
             </span>
           </div>
           <p className="text-xs text-slate-500">
-            Đồng bộ theo mẫu 2 cột chuẩn CV 2345 (không có cột sơ đồ và thời lượng mặc định) và cho phép tùy chọn linh hoạt số cột khi in hoặc xuất Word.
+            Hiển thị tách riêng từng khối lớp cho 1 tuần của môn {subjectCfg.name} theo mẫu 2 cột chuẩn CV 2345 (tùy chọn linh hoạt 2/3/4 cột khi in hoặc xuất Word).
           </p>
         </div>
 
@@ -405,6 +425,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
               onChange={(e) => {
                 const w = Number(e.target.value);
                 setSelectedWeek(w);
+                onChangeWeek?.(w);
                 try {
                   localStorage.setItem(`smartplan_week_${activeSubject}`, String(w));
                   setAppStateDB(`smartplan_week_${activeSubject}`, w);
@@ -431,7 +452,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
             onClick={handleAutoSyncAllCurriculum}
             className={`px-3.5 py-2 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap`}
           >
-            <RefreshCw className="w-4 h-4" /> Đồng Bộ Tất Cả Khối
+            <RefreshCw className="w-4 h-4" /> Đồng Bộ Khối {selectedGradeTab}
           </button>
 
           {canExportWordPdf ? (
@@ -440,14 +461,14 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 onClick={handleExportWord}
                 className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap"
               >
-                <Download className="w-4 h-4" /> Xuất Word (.doc)
+                <Download className="w-4 h-4" /> Xuất Word Khối {selectedGradeTab}
               </button>
 
               <button
                 onClick={handlePrint}
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap"
               >
-                <Printer className="w-4 h-4" /> In / Lưu PDF
+                <Printer className="w-4 h-4" /> In / PDF Khối {selectedGradeTab}
               </button>
             </>
           ) : (
@@ -467,41 +488,52 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
         />
       )}
 
-      {/* Grade Selector Tabs for Preview */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 no-print">
-        {subjectCfg.grades.map((g) => {
-          const planForGrade = plansByGrade.find((p) => p.grade === g);
-          return (
-            <button
-              key={g}
-              onClick={() => setSelectedGradeTab(g)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-                selectedGradeTab === g
-                  ? `${subjectCfg.accentBg} text-white shadow-xs`
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              Khối {g} {planForGrade ? `(Tiết ${planForGrade.lessonNum})` : ''}
-            </button>
-          );
-        })}
+      {/* Grade Selector Tabs for Strictly Separated Single-Grade Weekly Plans */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5 no-print">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-slate-500 mr-1">
+            Tách riêng từng khối ({subjectCfg.name} · Tuần {selectedWeek}):
+          </span>
+          {subjectCfg.grades.map((g) => {
+            const planForGrade = plansByGrade.find((p) => p.grade === g);
+            return (
+              <button
+                key={g}
+                onClick={() => {
+                  setSelectedGradeTab(g);
+                  onChangeGrade?.(g);
+                }}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  selectedGradeTab === g
+                    ? `${subjectCfg.accentBg} text-white shadow-xs`
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                Khối {g} {planForGrade ? `(Tiết ${planForGrade.lessonNum})` : ''}
+              </button>
+            );
+          })}
+        </div>
+        <span className="text-[11px] font-semibold text-slate-500">
+          Đang xem: 1 môn ({subjectCfg.name}) · 1 tuần (Tuần {selectedWeek}) · Khối {selectedGradeTab}
+        </span>
       </div>
 
       {/* Printable & Exportable Document Wrapper */}
       <div id="export-print-document-area" className="space-y-6">
-        {/* PAGE 1: MASTER TIMETABLE SCHEDULE */}
+        {/* PAGE 1: SINGLE-GRADE WEEKLY TIMETABLE SCHEDULE */}
         <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-5">
           <div className="flex items-center justify-between text-xs font-bold text-slate-800 border-b border-slate-900 pb-1.5">
-            <span className="uppercase">{schoolSettings.schoolName || 'TRƯỜNG TH&THCS NGHĨA HIỆP'}</span>
+            <span className="uppercase">{schoolSettings.schoolName.trim() || 'ĐƠN VỊ: ..............................'}</span>
             <span className="uppercase">
-              KẾ HOẠCH BÀI DẠY {subjectCfg.fullOfficialName} TUẦN {selectedWeek}
+              KẾ HOẠCH BÀI DẠY {subjectCfg.fullOfficialName} · KHỐI {selectedGradeTab} · TUẦN {selectedWeek}
             </span>
           </div>
 
           <div className="text-center space-y-1">
             <h3 className="font-extrabold text-base text-slate-900 uppercase">
-              KẾ HOẠCH GIẢNG DẠY {subjectCfg.fullOfficialName}
+              KẾ HOẠCH GIẢNG DẠY {subjectCfg.fullOfficialName} – KHỐI {selectedGradeTab}
             </h3>
             <p className="text-xs text-slate-700 italic">({customDateRange})</p>
           </div>
@@ -510,7 +542,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
             <div className="flex items-center gap-2">
               <span className={`w-2.5 h-2.5 rounded-full ${subjectCfg.accentBg}`}></span>
               <span className="font-bold text-slate-800 text-xs">
-                Lịch Báo Giảng Tuần {selectedWeek} · Môn {subjectCfg.name} ({weeklyScheduleRows.length} tiết dạy trên các khối {subjectCfg.grades.join(', ')})
+                Lịch Báo Giảng Tuần {selectedWeek} · Môn {subjectCfg.name} · Khối {selectedGradeTab} ({gradeScheduleRows.length} tiết dạy)
               </span>
             </div>
 
@@ -551,7 +583,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-900">
-                {weeklyScheduleRows.map((row, idx) => (
+                {gradeScheduleRows.map((row, idx) => (
                   <tr key={idx} className="hover:bg-slate-50/50">
                     <td className="p-2 border-r border-slate-900 font-semibold text-slate-900 text-center">
                       {row.dayOfWeek} {row.session ? `Buổi ${row.session.toLowerCase()}` : ''}
@@ -575,14 +607,14 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           </div>
         </div>
 
-        {/* PAGE 2: DETAILED LESSON PLAN MATCHING UPLOADED PDF TEMPLATE */}
+        {/* PAGE 2: DETAILED LESSON PLAN FOR THE SELECTED GRADE ONLY */}
         {activePlan && (
           <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-5">
-            {/* Running Page Header matching PDF */}
+            {/* Running Page Header */}
             <div className="flex items-center justify-between text-xs font-bold text-slate-900 border-b border-slate-900 pb-1.5">
-              <span className="uppercase">{schoolSettings.schoolName || 'TRƯỜNG TH&THCS NGHĨA HIỆP'}</span>
+              <span className="uppercase">{schoolSettings.schoolName.trim() || 'ĐƠN VỊ: ..............................'}</span>
               <span className="uppercase">
-                KẾ HOẠCH BÀI DẠY {subjectCfg.fullOfficialName} TUẦN {selectedWeek}
+                KẾ HOẠCH BÀI DẠY {subjectCfg.fullOfficialName} · KHỐI {activePlan.grade} · TUẦN {selectedWeek}
               </span>
             </div>
 
@@ -887,26 +919,26 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 )}
               </div>
 
-              {/* Bordered 3-Column Approval Box matching Page 12 of uploaded PDF */}
+              {/* Bordered 3-Column Approval Box */}
               <table className="w-full border-collapse border border-slate-900 text-center">
                 <tbody>
                   <tr>
                     <td className="w-1/3 border border-slate-900 p-3 align-top">
                       <p className="font-bold uppercase text-slate-900">DUYỆT CỦA BGH</p>
-                      <p className="font-semibold text-slate-900 mt-14">
-                        {schoolSettings.approverPrincipal || 'Võ Thị Thuận'}
+                      <p className="font-semibold text-slate-900 mt-14 min-h-[1.25rem]">
+                        {schoolSettings.approverPrincipal.trim() || ''}
                       </p>
                     </td>
                     <td className="w-1/3 border border-slate-900 p-3 align-top">
                       <p className="font-bold uppercase text-slate-900">TỔ TRƯỞNG</p>
-                      <p className="font-semibold text-slate-900 mt-14">
-                        {schoolSettings.approverHead || 'Phạm Hồng Nhung'}
+                      <p className="font-semibold text-slate-900 mt-14 min-h-[1.25rem]">
+                        {schoolSettings.approverHead.trim() || ''}
                       </p>
                     </td>
                     <td className="w-1/3 border border-slate-900 p-3 align-top">
                       <p className="font-bold uppercase text-slate-900">GVBM</p>
-                      <p className="font-semibold text-slate-900 mt-14">
-                        {schoolSettings.teacherName || 'Lê Quốc Hưng'}
+                      <p className="font-semibold text-slate-900 mt-14 min-h-[1.25rem]">
+                        {schoolSettings.teacherName.trim() || ''}
                       </p>
                     </td>
                   </tr>
@@ -995,7 +1027,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-indigo-600" />
                 <h3 className="font-bold text-slate-800 text-sm">
-                  Rà Soát & Đối Chiếu Chuẩn SGK · {subjectCfg.name} (Khối {subjectCfg.grades.join(', ')}) · Tuần {selectedWeek}
+                  Rà Soát & Đối Chiếu Chuẩn SGK · {subjectCfg.name} · Khối {selectedGradeTab} · Tuần {selectedWeek}
                 </h3>
               </div>
               <button
@@ -1009,7 +1041,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
             <div className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <span className="text-xs font-semibold text-slate-500 uppercase">Mức Độ Đồng Bộ Chuẩn SGK:</span>
+                  <span className="text-xs font-semibold text-slate-500 uppercase">Mức Độ Đồng Bộ Chuẩn SGK (Khối {selectedGradeTab}):</span>
                   <div className="flex items-center gap-2 mt-1">
                     <span className="text-xl font-extrabold text-emerald-600">{auditReport.overallSyncRate}% Chuẩn</span>
                     <span className="text-xs text-slate-500">
@@ -1021,7 +1053,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                   onClick={handleAutoSyncAllCurriculum}
                   className={`px-4 py-2 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white rounded-xl font-bold transition flex items-center gap-1.5 shadow-sm`}
                 >
-                  <RefreshCw className="w-4 h-4" /> Đồng Bộ 100% Tất Cả Khối Chuẩn SGK
+                  <RefreshCw className="w-4 h-4" /> Đồng Bộ 100% Chuẩn SGK Khối {selectedGradeTab}
                 </button>
               </div>
 

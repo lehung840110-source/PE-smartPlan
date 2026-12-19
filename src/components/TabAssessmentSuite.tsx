@@ -1470,8 +1470,8 @@ export const TabAssessmentSuite: React.FC<TabAssessmentSuiteProps> = ({
           >
             <div className="flex justify-between items-start gap-4 text-xs sm:text-sm mb-5">
               <div className="text-center">
-                <p className="font-bold uppercase">{schoolSettings.schoolName || 'TRƯỜNG TIỂU HỌC & THCS NGHĨA HIỆP'}</p>
-                <p className="font-bold">TỔ CHUYÊN MÔN BỘ MÔN</p>
+                <p className="font-bold uppercase">{schoolSettings.schoolName.trim() || 'TRƯỜNG TIỂU HỌC ............................'}</p>
+                <p className="font-bold">{schoolSettings.departmentName.trim() || 'TỔ CHUYÊN MÔN'}</p>
               </div>
               <div className="text-center">
                 <p className="font-bold uppercase">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>
@@ -1660,17 +1660,17 @@ export const TabAssessmentSuite: React.FC<TabAssessmentSuiteProps> = ({
               <div>
                 <p className="font-bold uppercase">DUYỆT CỦA BGH</p>
                 <p className="italic text-slate-500">(Ký, ghi rõ họ tên)</p>
-                <p className="font-bold mt-12">{schoolSettings.approverPrincipal || 'Võ Thị Thuận'}</p>
+                <p className="font-bold mt-12">{schoolSettings.approverPrincipal.trim() || '........................................'}</p>
               </div>
               <div>
                 <p className="font-bold uppercase">TỔ TRƯỞNG CHUYÊN MÔN</p>
                 <p className="italic text-slate-500">(Ký, ghi rõ họ tên)</p>
-                <p className="font-bold mt-12">{schoolSettings.approverHead || 'Phạm Hồng Nhung'}</p>
+                <p className="font-bold mt-12">{schoolSettings.approverHead.trim() || '........................................'}</p>
               </div>
               <div>
                 <p className="font-bold uppercase">GIÁO VIÊN RA ĐỀ</p>
                 <p className="italic text-slate-500">(Ký, ghi rõ họ tên)</p>
-                <p className="font-bold mt-12">{schoolSettings.teacherName || 'Lê Quốc Hưng'}</p>
+                <p className="font-bold mt-12">{schoolSettings.teacherName.trim() || '........................................'}</p>
               </div>
             </div>
           </div>
@@ -1810,7 +1810,7 @@ export const TabAssessmentSuite: React.FC<TabAssessmentSuiteProps> = ({
                 <tr>
                   <td className="border border-slate-800 p-2.5 w-1/2 align-top">
                     <p className="font-bold uppercase text-center">
-                      {schoolSettings.schoolName || 'TRƯỜNG TIỂU HỌC & THCS NGHĨA HIỆP'}
+                      {schoolSettings.schoolName.trim() || 'TRƯỜNG TIỂU HỌC ............................'}
                     </p>
                     <p className="mt-2">Họ và tên: .......................................................</p>
                     <p className="mt-1">Lớp: {grade}A... &nbsp;&nbsp; Ngày kiểm tra: .... / .... / 202...</p>
@@ -2376,7 +2376,7 @@ export const TabAssessmentSuite: React.FC<TabAssessmentSuiteProps> = ({
                     BẢNG TỔNG HỢP NHẬN XÉT ĐÁNH GIÁ HỌC SINH THEO THÔNG TƯ 27
                   </p>
                   <p className="text-xs">
-                    Môn: {cfg.name} – Lớp {grade} · Giáo viên: {schoolSettings.teacherName || 'Lê Quốc Hưng'}
+                    Môn: {cfg.name} – Lớp {grade}{schoolSettings.teacherName.trim() ? ` · Giáo viên: ${schoolSettings.teacherName.trim()}` : ''}
                   </p>
                 </div>
                 <table className="w-full border-collapse border border-slate-300 text-xs">

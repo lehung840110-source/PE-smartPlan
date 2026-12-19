@@ -1183,7 +1183,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     onChange={(e) =>
                                       setEditDraft({ ...editDraft, schoolName: e.target.value })
                                     }
-                                    placeholder="VD: Trường TH&THCS Nghĩa Hiệp"
+                                    placeholder="VD: Trường Tiểu học ..."
                                     className={inputScaleClass}
                                   />
                                 </div>

@@ -102,10 +102,10 @@ export function normalizeMasterPlan(plan: any): MasterPlanItem {
       environmentalEducation: 'Giữ vệ sinh sân bãi sạch sẽ.'
     },
     signatures: plan.signatures || {
-      locationDate: 'Vệ Giang, ngày 30 tháng 10 năm 2026',
-      bgh: 'Võ Thị Thuận',
-      headTeacher: 'Bùi Ngọc Lâm',
-      teacher: 'Lê Quốc Hưng'
+      locationDate: 'Ngày ...... tháng ...... năm 202...',
+      bgh: '',
+      headTeacher: '',
+      teacher: ''
     },
     locationEquipment: plan.locationEquipment || {
       location: 'Sân trường bằng phẳng, sạch sẽ, thoáng mát và đảm bảo an toàn.',
