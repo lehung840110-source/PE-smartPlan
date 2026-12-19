@@ -12,22 +12,21 @@ import {
   CheckCircle2,
   RotateCcw
 } from 'lucide-react';
-import { SgkImageItem } from '../types/gdtc';
+import { SgkImageItem, SubjectId } from '../types/gdtc';
+import { SUBJECTS_MAP } from '../data/multiSubjectData';
 
 export type ImageClassificationCategory = 'dong_tac' | 'tro_choi_kd' | 'tro_choi_vd' | 'luyen_tap';
+export type PickerGradeFilter = 'all' | '1' | '2' | '3' | '4' | '5';
 
 export interface ClassifiedImageInfo {
   category: ImageClassificationCategory;
   categoryLabel: string;
-  grade: '1' | '3' | '5' | 'chung';
+  grade: '1' | '2' | '3' | '4' | '5' | 'chung';
   badgeBg: string;
   badgeBorder: string;
 }
 
-/**
- * Accurately classifies an image item into one of the 4 standard categories and assigns grade.
- */
-export function classifyImageItem(img: SgkImageItem): ClassifiedImageInfo {
+export function classifyImageItem(img: SgkImageItem, activeSubject?: SubjectId): ClassifiedImageInfo {
   const t = (img.title || '').toLowerCase();
   const c = (img.caption || '').toLowerCase();
   const cat = (img.category || '').toLowerCase();
@@ -35,109 +34,77 @@ export function classifyImageItem(img: SgkImageItem): ClassifiedImageInfo {
   const id = (img.id || '').toLowerCase();
   const lTitle = (img.lessonTitle || '').toLowerCase();
 
-  // 1. Determine Grade
-  let grade: '1' | '3' | '5' | 'chung' = 'chung';
-  if (img.grade === '1' || id.includes('k1') || t.includes('lớp 1') || t.includes('khối 1') || lTitle.includes('lớp 1')) {
-    grade = '1';
-  } else if (img.grade === '3' || id.includes('k3') || t.includes('lớp 3') || t.includes('khối 3') || lTitle.includes('lớp 3')) {
-    grade = '3';
-  } else if (img.grade === '5' || id.includes('k5') || t.includes('lớp 5') || t.includes('khối 5') || lTitle.includes('lớp 5')) {
-    grade = '5';
+  const subjectCfg = activeSubject ? SUBJECTS_MAP[activeSubject] : undefined;
+
+  // 1. Determine Grade (1–5)
+  let grade: '1' | '2' | '3' | '4' | '5' | 'chung' = 'chung';
+  for (const g of ['1', '2', '3', '4', '5'] as const) {
+    if (
+      String(img.grade) === g ||
+      id.includes(`k${g}`) ||
+      t.includes(`lớp ${g}`) ||
+      t.includes(`khối ${g}`) ||
+      lTitle.includes(`lớp ${g}`)
+    ) {
+      grade = g;
+      break;
+    }
   }
 
   // 2. Determine Category
-  // A. Trò chơi khởi động
-  const kdKeywords = [
-    'khởi động',
-    'kết bạn',
-    'làm theo hiệu lệnh',
-    'đứng ngồi theo hiệu lệnh',
-    'di chuyển theo tín hiệu',
-    'ai nhanh hơn',
-    'ai kéo khoẻ',
-    'ai kéo khỏe',
-    'đội nào nhanh nhất',
-    'ai nhanh hơn với gậy'
-  ];
   if (
     cat === 'tro_choi_khoi_dong' ||
     cat === 'khoi_dong' ||
     folder === 'trochoikhoidong' ||
     folder === 'khoidong' ||
-    kdKeywords.some((kw) => t.includes(kw) || c.includes(kw))
+    t.includes('khởi động')
   ) {
     return {
       category: 'tro_choi_kd',
-      categoryLabel: 'Trò chơi khởi động',
+      categoryLabel: subjectCfg?.categoryLabels.tro_choi_khoi_dong || 'Khởi động / Quan sát',
       grade,
       badgeBg: 'bg-amber-50 text-amber-800',
       badgeBorder: 'border-amber-200'
     };
   }
 
-  // B. Hình ảnh luyện tập của bài học
-  const practiceKeywords = [
-    'luyện tập',
-    'tập luyện',
-    'luyện tập động tác',
-    'tập theo tổ',
-    'tổ nhóm',
-    'tập đồng loạt',
-    'cặp đôi',
-    'thi đua',
-    'đội hình luyện tập'
-  ];
   if (
     cat === 'tap_luyen' ||
     folder === 'luyentap' ||
-    practiceKeywords.some((kw) => t.includes(kw) || c.includes(kw))
+    t.includes('luyện tập') ||
+    t.includes('thực hành') ||
+    t.includes('sơ đồ')
   ) {
     return {
       category: 'luyen_tap',
-      categoryLabel: 'Hình ảnh luyện tập',
+      categoryLabel: subjectCfg?.categoryLabels.tap_luyen || 'Luyện tập / Sơ đồ nhóm',
       grade,
       badgeBg: 'bg-emerald-50 text-emerald-800',
       badgeBorder: 'border-emerald-200'
     };
   }
 
-  // C. Trò chơi vận động
-  const gameKeywords = [
-    'trò chơi',
-    'tiếp sức',
-    'lò cò',
-    'chui qua hầm',
-    'đua ô tô',
-    'trao gậy',
-    'chuyền gậy',
-    'con thỏ',
-    'thỏ nhường hang',
-    'mèo đuổi chuột',
-    'chim về tổ',
-    'hoàng anh hoàng yến',
-    'cướp cờ',
-    'kéo co',
-    'ném bóng vào rổ',
-    'vận động'
-  ];
   if (
     cat === 'tro_choi' ||
+    cat === 'van_dung' ||
     folder === 'trochoi' ||
-    gameKeywords.some((kw) => t.includes(kw) || c.includes(kw))
+    folder === 'vandung' ||
+    t.includes('trò chơi') ||
+    t.includes('vận dụng') ||
+    c.includes('trò chơi')
   ) {
     return {
       category: 'tro_choi_vd',
-      categoryLabel: 'Trò chơi vận động',
+      categoryLabel: subjectCfg?.categoryLabels.tro_choi || 'Trò chơi & Vận dụng',
       grade,
       badgeBg: 'bg-purple-50 text-purple-800',
       badgeBorder: 'border-purple-200'
     };
   }
 
-  // D. Động tác kỹ thuật (mặc định)
   return {
     category: 'dong_tac',
-    categoryLabel: 'Động tác kỹ thuật',
+    categoryLabel: subjectCfg?.categoryLabels.dong_tac || 'Tranh / Tư liệu SGK',
     grade,
     badgeBg: 'bg-blue-50 text-blue-800',
     badgeBorder: 'border-blue-200'
@@ -148,7 +115,8 @@ export interface ClassifiedImagePickerModalProps {
   isOpen: boolean;
   onClose: () => void;
   images: SgkImageItem[];
-  initialGrade?: 'all' | '1' | '3' | '5';
+  activeSubject?: SubjectId;
+  initialGrade?: PickerGradeFilter;
   initialCategory?: 'all' | ImageClassificationCategory;
   targetInfo?: {
     grade?: number;
@@ -163,33 +131,29 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
   isOpen,
   onClose,
   images,
+  activeSubject = 'am_nhac',
   initialGrade = 'all',
   initialCategory = 'all',
   targetInfo,
   onSelectImage
 }) => {
-  const [gradeFilter, setGradeFilter] = useState<'all' | '1' | '3' | '5'>(initialGrade);
+  const subjectCfg = SUBJECTS_MAP[activeSubject];
+  const [gradeFilter, setGradeFilter] = useState<PickerGradeFilter>(initialGrade);
   const [categoryFilter, setCategoryFilter] = useState<'all' | ImageClassificationCategory>(initialCategory);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Sync filters whenever target changes
   useEffect(() => {
     if (isOpen) {
       if (initialGrade && initialGrade !== 'all') {
         setGradeFilter(initialGrade);
       } else if (targetInfo?.grade) {
-        setGradeFilter(String(targetInfo.grade) as '1' | '3' | '5');
+        setGradeFilter(String(targetInfo.grade) as PickerGradeFilter);
       } else {
         setGradeFilter('all');
       }
 
       if (initialCategory && initialCategory !== 'all') {
         setCategoryFilter(initialCategory);
-      } else if (targetInfo?.rowIndex !== undefined) {
-        if (targetInfo.rowIndex === 0) setCategoryFilter('tro_choi_kd');
-        else if (targetInfo.rowIndex === 1) setCategoryFilter('dong_tac');
-        else if (targetInfo.rowIndex >= 2 && targetInfo.rowIndex <= 4) setCategoryFilter('luyen_tap');
-        else setCategoryFilter('tro_choi_vd');
       } else {
         setCategoryFilter('all');
       }
@@ -197,22 +161,18 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
     }
   }, [isOpen, initialGrade, initialCategory, targetInfo]);
 
-  // Classify all images once
   const classifiedImages = useMemo(() => {
     return images.map((img) => ({
       ...img,
-      meta: classifyImageItem(img)
+      meta: classifyImageItem(img, activeSubject)
     }));
-  }, [images]);
+  }, [images, activeSubject]);
 
-  // Category counts
   const counts = useMemo(() => {
-    const byGrade = (g: 'all' | '1' | '3' | '5') => {
-      if (g === 'all') return classifiedImages;
-      return classifiedImages.filter((img) => img.meta.grade === g || img.meta.grade === 'chung');
-    };
-
-    const currentGradeImages = byGrade(gradeFilter);
+    const currentGradeImages =
+      gradeFilter === 'all'
+        ? classifiedImages
+        : classifiedImages.filter((img) => img.meta.grade === gradeFilter || img.meta.grade === 'chung');
 
     return {
       all: currentGradeImages.length,
@@ -220,39 +180,26 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
       tro_choi_kd: currentGradeImages.filter((i) => i.meta.category === 'tro_choi_kd').length,
       tro_choi_vd: currentGradeImages.filter((i) => i.meta.category === 'tro_choi_vd').length,
       luyen_tap: currentGradeImages.filter((i) => i.meta.category === 'luyen_tap').length,
-      g1: classifiedImages.filter((i) => i.meta.grade === '1').length,
-      g3: classifiedImages.filter((i) => i.meta.grade === '3').length,
-      g5: classifiedImages.filter((i) => i.meta.grade === '5').length,
       total: classifiedImages.length
     };
   }, [classifiedImages, gradeFilter]);
 
-  // Filtered images list
   const filteredImages = useMemo(() => {
     return classifiedImages.filter((img) => {
-      // 1. Grade Filter
-      if (gradeFilter !== 'all') {
-        if (img.meta.grade !== gradeFilter && img.meta.grade !== 'chung') {
-          return false;
-        }
+      if (gradeFilter !== 'all' && img.meta.grade !== gradeFilter && img.meta.grade !== 'chung') {
+        return false;
       }
-
-      // 2. Category Filter
-      if (categoryFilter !== 'all') {
-        if (img.meta.category !== categoryFilter) {
-          return false;
-        }
+      if (categoryFilter !== 'all' && img.meta.category !== categoryFilter) {
+        return false;
       }
-
-      // 3. Search Query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
-        const t = (img.title || '').toLowerCase();
-        const c = (img.caption || '').toLowerCase();
-        const l = (img.lessonTitle || '').toLowerCase();
-        return t.includes(q) || c.includes(q) || l.includes(q);
+        return (
+          (img.title || '').toLowerCase().includes(q) ||
+          (img.caption || '').toLowerCase().includes(q) ||
+          (img.lessonTitle || '').toLowerCase().includes(q)
+        );
       }
-
       return true;
     });
   }, [classifiedImages, gradeFilter, categoryFilter, searchQuery]);
@@ -265,25 +212,25 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
         {/* Modal Header */}
         <div className="flex justify-between items-center border-b border-slate-200 pb-3 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-blue-600 text-white rounded-xl shadow-xs">
+            <div className={`p-2 ${subjectCfg.accentBg} text-white rounded-xl shadow-xs`}>
               <Layers className="w-5 h-5" />
             </div>
             <div>
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                Chọn Hình Ảnh Phân Loại Theo Khối Lớp & Nội Dung
+                Chọn Hình Ảnh SGK & Sơ Đồ · Môn {subjectCfg.name}
               </h3>
               <p className="text-xs text-slate-500">
                 {targetInfo ? (
                   <span>
                     Đang chèn cho:{' '}
-                    <strong className="text-blue-700">
+                    <strong className={subjectCfg.accentText}>
                       {targetInfo.grade ? `Khối ${targetInfo.grade}` : ''}
                       {targetInfo.rowName ? ` · ${targetInfo.rowName}` : ''}
                     </strong>
                     {targetInfo.lessonTitle ? ` (${targetInfo.lessonTitle})` : ''}
                   </span>
                 ) : (
-                  'Chọn hình ảnh bóc tách SGK chuẩn để chèn vào kế hoạch bài dạy'
+                  `Chọn tranh minh họa và sơ đồ lớp học môn ${subjectCfg.name} để chèn vào giáo án`
                 )}
               </p>
             </div>
@@ -299,64 +246,49 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
 
         {/* Filter Bar */}
         <div className="space-y-2.5 shrink-0 bg-slate-50 p-3 rounded-xl border border-slate-200">
-          {/* Row 1: Grade Selection (Từng Khối Lớp) */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1">
                 <BookOpen className="w-3.5 h-3.5 text-blue-600" /> Khối Lớp:
               </span>
-              <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200">
+              <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200 flex-wrap">
                 <button
                   onClick={() => setGradeFilter('all')}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition flex items-center gap-1 ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
                     gradeFilter === 'all'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? `${subjectCfg.accentBg} text-white shadow-xs`
                       : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
-                  Tất cả khối ({counts.total})
+                  Tất cả ({counts.total})
                 </button>
-                <button
-                  onClick={() => setGradeFilter('1')}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition flex items-center gap-1 ${
-                    gradeFilter === '1'
-                      ? 'bg-blue-700 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  Khối 1 ({counts.g1})
-                </button>
-                <button
-                  onClick={() => setGradeFilter('3')}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition flex items-center gap-1 ${
-                    gradeFilter === '3'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  Khối 3 ({counts.g3})
-                </button>
-                <button
-                  onClick={() => setGradeFilter('5')}
-                  className={`px-3 py-1 rounded-md text-xs font-bold transition flex items-center gap-1 ${
-                    gradeFilter === '5'
-                      ? 'bg-purple-700 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  Khối 5 ({counts.g5})
-                </button>
+                {subjectCfg.grades.map((g) => {
+                  const gStr = String(g) as PickerGradeFilter;
+                  const gCount = classifiedImages.filter((i) => i.meta.grade === gStr).length;
+                  return (
+                    <button
+                      key={g}
+                      onClick={() => setGradeFilter(gStr)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
+                        gradeFilter === gStr
+                          ? `${subjectCfg.accentBg} text-white shadow-xs`
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      Khối {g} ({gCount})
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Search Input */}
             <div className="relative min-w-[220px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm tên động tác, trò chơi..."
+                placeholder="Tìm tên tranh, sơ đồ, bài học..."
                 className="w-full pl-8 pr-7 py-1 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
               />
               {searchQuery && (
@@ -370,16 +302,14 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
             </div>
           </div>
 
-          {/* Row 2: Category Selection (Phân loại chức năng) */}
           <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1 mr-1">
               <Filter className="w-3.5 h-3.5 text-indigo-600" /> Phân Loại:
             </span>
 
-            {/* Tất cả */}
             <button
               onClick={() => setCategoryFilter('all')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition border flex items-center gap-1 ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition border ${
                 categoryFilter === 'all'
                   ? 'bg-slate-800 text-white border-slate-800 shadow-xs'
                   : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
@@ -388,7 +318,6 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
               Tất cả ({counts.all})
             </button>
 
-            {/* Động tác kỹ thuật */}
             <button
               onClick={() => setCategoryFilter('dong_tac')}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition border flex items-center gap-1.5 ${
@@ -397,14 +326,11 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
                   : 'bg-white text-blue-900 border-blue-200 hover:bg-blue-50'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>Động tác kỹ thuật</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${categoryFilter === 'dong_tac' ? 'bg-blue-800 text-white' : 'bg-blue-100 text-blue-800'}`}>
-                {counts.dong_tac}
-              </span>
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{subjectCfg.categoryLabels.dong_tac}</span>
+              <span className="text-[10px] font-bold opacity-80">({counts.dong_tac})</span>
             </button>
 
-            {/* Trò chơi khởi động */}
             <button
               onClick={() => setCategoryFilter('tro_choi_kd')}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition border flex items-center gap-1.5 ${
@@ -413,30 +339,11 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
                   : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-50'
               }`}
             >
-              <Flame className="w-3.5 h-3.5 text-amber-500" />
-              <span>Trò chơi khởi động</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${categoryFilter === 'tro_choi_kd' ? 'bg-amber-800 text-white' : 'bg-amber-100 text-amber-800'}`}>
-                {counts.tro_choi_kd}
-              </span>
+              <Flame className="w-3.5 h-3.5" />
+              <span>{subjectCfg.categoryLabels.tro_choi_khoi_dong}</span>
+              <span className="text-[10px] font-bold opacity-80">({counts.tro_choi_kd})</span>
             </button>
 
-            {/* Trò chơi vận động */}
-            <button
-              onClick={() => setCategoryFilter('tro_choi_vd')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition border flex items-center gap-1.5 ${
-                categoryFilter === 'tro_choi_vd'
-                  ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
-                  : 'bg-white text-purple-900 border-purple-200 hover:bg-purple-50'
-              }`}
-            >
-              <Gamepad2 className="w-3.5 h-3.5 text-purple-500" />
-              <span>Trò chơi vận động</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${categoryFilter === 'tro_choi_vd' ? 'bg-purple-800 text-white' : 'bg-purple-100 text-purple-800'}`}>
-                {counts.tro_choi_vd}
-              </span>
-            </button>
-
-            {/* Hình ảnh luyện tập */}
             <button
               onClick={() => setCategoryFilter('luyen_tap')}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition border flex items-center gap-1.5 ${
@@ -445,35 +352,31 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
                   : 'bg-white text-emerald-900 border-emerald-200 hover:bg-emerald-50'
               }`}
             >
-              <Users2 className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Hình ảnh luyện tập</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${categoryFilter === 'luyen_tap' ? 'bg-emerald-800 text-white' : 'bg-emerald-100 text-emerald-800'}`}>
-                {counts.luyen_tap}
-              </span>
+              <Users2 className="w-3.5 h-3.5" />
+              <span>{subjectCfg.categoryLabels.tap_luyen}</span>
+              <span className="text-[10px] font-bold opacity-80">({counts.luyen_tap})</span>
+            </button>
+
+            <button
+              onClick={() => setCategoryFilter('tro_choi_vd')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition border flex items-center gap-1.5 ${
+                categoryFilter === 'tro_choi_vd'
+                  ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
+                  : 'bg-white text-purple-900 border-purple-200 hover:bg-purple-50'
+              }`}
+            >
+              <Gamepad2 className="w-3.5 h-3.5" />
+              <span>{subjectCfg.categoryLabels.tro_choi}</span>
+              <span className="text-[10px] font-bold opacity-80">({counts.tro_choi_vd})</span>
             </button>
           </div>
         </div>
 
-        {/* Results Count & Current Filter Breadcrumbs */}
+        {/* Results Count */}
         <div className="flex items-center justify-between text-xs text-slate-500 px-1 shrink-0">
           <span>
-            Đang hiển thị <strong>{filteredImages.length}</strong> hình ảnh
-            {gradeFilter !== 'all' && (
-              <span className="font-semibold text-slate-800"> · Khối {gradeFilter}</span>
-            )}
-            {categoryFilter !== 'all' && (
-              <span className="font-semibold text-slate-800">
-                {' '}
-                ·{' '}
-                {categoryFilter === 'dong_tac'
-                  ? 'Động tác kỹ thuật'
-                  : categoryFilter === 'tro_choi_kd'
-                  ? 'Trò chơi khởi động'
-                  : categoryFilter === 'tro_choi_vd'
-                  ? 'Trò chơi vận động'
-                  : 'Hình ảnh luyện tập'}
-              </span>
-            )}
+            Đang hiển thị <strong>{filteredImages.length}</strong> học liệu hình ảnh ({subjectCfg.name})
+            {gradeFilter !== 'all' && <span className="font-semibold text-slate-800"> · Khối {gradeFilter}</span>}
           </span>
 
           {(gradeFilter !== 'all' || categoryFilter !== 'all' || searchQuery) && (
@@ -485,7 +388,7 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
               }}
               className="text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1 hover:underline"
             >
-              <RotateCcw className="w-3 h-3" /> Bỏ tất cả bộ lọc
+              <RotateCcw className="w-3 h-3" /> Xem tất cả ảnh môn này
             </button>
           )}
         </div>
@@ -494,65 +397,48 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
         <div className="overflow-y-auto flex-1 p-1">
           {filteredImages.length > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {filteredImages.map((img) => {
-                const gradeBadge =
-                  img.meta.grade === '1'
-                    ? { text: 'Khối 1', bg: 'bg-blue-100 text-blue-800 border-blue-200' }
-                    : img.meta.grade === '3'
-                    ? { text: 'Khối 3', bg: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
-                    : img.meta.grade === '5'
-                    ? { text: 'Khối 5', bg: 'bg-purple-100 text-purple-800 border-purple-200' }
-                    : { text: 'Dùng chung', bg: 'bg-slate-100 text-slate-700 border-slate-200' };
-
-                return (
-                  <div
-                    key={img.id}
-                    onClick={() => {
-                      onSelectImage(img.imgUrl, img.title);
-                      onClose();
-                    }}
-                    className="border border-slate-200 hover:border-blue-500 rounded-xl p-2.5 cursor-pointer transition hover:shadow-md flex flex-col justify-between bg-white group hover:bg-blue-50/20"
-                  >
-                    <div>
-                      {/* Top Badges */}
-                      <div className="flex items-center justify-between gap-1 mb-1.5">
-                        <span
-                          className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded border ${gradeBadge.bg}`}
-                        >
-                          {gradeBadge.text}
-                        </span>
-                        <span
-                          className={`text-[9.5px] font-medium px-1.5 py-0.5 rounded border ${img.meta.badgeBg} ${img.meta.badgeBorder}`}
-                        >
-                          {img.meta.categoryLabel}
-                        </span>
-                      </div>
-
-                      {/* Image Thumbnail */}
-                      <div className="h-32 w-full bg-slate-50 rounded-lg p-1.5 flex items-center justify-center border border-slate-100 group-hover:border-blue-200 transition">
-                        <img
-                          src={img.imgUrl}
-                          alt={img.title}
-                          className="max-h-full max-w-full object-contain rounded"
-                          loading="lazy"
-                        />
-                      </div>
-
-                      {/* Title & Caption */}
-                      <p className="text-[11.5px] font-bold text-slate-800 group-hover:text-blue-600 mt-2 line-clamp-2 leading-snug">
-                        {img.title}
-                      </p>
-                    </div>
-
-                    <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[10px]">
-                      <span className="text-slate-400">Trang {img.page || 1} SGK</span>
-                      <span className="text-blue-600 group-hover:text-blue-800 font-bold flex items-center gap-0.5">
-                        <CheckCircle2 className="w-3 h-3" /> Chọn ảnh
+              {filteredImages.map((img) => (
+                <div
+                  key={img.id}
+                  onClick={() => {
+                    onSelectImage(img.imgUrl, img.title);
+                    onClose();
+                  }}
+                  className="border border-slate-200 hover:border-blue-500 rounded-xl p-2.5 cursor-pointer transition hover:shadow-md flex flex-col justify-between bg-white group hover:bg-blue-50/20"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-1.5">
+                      <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-200">
+                        {img.meta.grade === 'chung' ? 'Dùng chung' : `Khối ${img.meta.grade}`}
+                      </span>
+                      <span className={`text-[9.5px] font-medium px-1.5 py-0.5 rounded border truncate max-w-[115px] ${img.meta.badgeBg} ${img.meta.badgeBorder}`}>
+                        {img.meta.categoryLabel}
                       </span>
                     </div>
+
+                    <div className="h-32 w-full bg-slate-50 rounded-lg p-1.5 flex items-center justify-center border border-slate-100 group-hover:border-blue-200 transition">
+                      <img
+                        src={img.imgUrl}
+                        alt={img.title}
+                        referrerPolicy="no-referrer"
+                        className="max-h-full max-w-full object-contain rounded"
+                        loading="lazy"
+                      />
+                    </div>
+
+                    <p className="text-[11.5px] font-bold text-slate-800 group-hover:text-blue-600 mt-2 line-clamp-2 leading-snug">
+                      {img.title}
+                    </p>
                   </div>
-                );
-              })}
+
+                  <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[10px]">
+                    <span className="text-slate-400">Trang {img.page || 1} SGK</span>
+                    <span className="text-blue-600 group-hover:text-blue-800 font-bold flex items-center gap-0.5">
+                      <CheckCircle2 className="w-3 h-3" /> Chọn ảnh
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
             <div className="text-center py-12 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 space-y-3">
@@ -562,7 +448,7 @@ export const ClassifiedImagePickerModal: React.FC<ClassifiedImagePickerModalProp
                   Không tìm thấy hình ảnh nào phù hợp với bộ lọc hiện tại
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Vui lòng thử chọn khối khác hoặc chuyển sang danh mục hình ảnh khác.
+                  Hãy bấm xem tất cả hình ảnh của môn {subjectCfg.name} hoặc trích xuất thêm từ SGK ở Tab 1.
                 </p>
               </div>
               <button

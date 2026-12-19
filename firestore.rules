@@ -1,0 +1,309 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'lehung840110@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidSubject(val) {
+      return val is string && val in ['am_nhac', 'my_thuat', 'lich_su', 'tnxh', 'dao_duc'];
+    }
+
+    function isValidSeason(val) {
+      return val is string && val in ['xuan', 'ha', 'thu', 'dong'];
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'deviceType',
+          'loginCount', 'createdPlansCount', 'exportedCount',
+          'weeklyLimit', 'weeksUsed', 'thankYouSent', 'hasReplied',
+          'isOnline', 'createdAt', 'lastLoginAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'schoolName',
+          'deviceType', 'lastDeviceLabel', 'loginCount', 'createdPlansCount',
+          'exportedCount', 'weeklyLimit', 'weeksUsed', 'currentTab',
+          'activeDomain', 'thankYouSent', 'thankYouSentAt', 'hasReplied',
+          'isOnline', 'createdAt', 'lastLoginAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.role is string && data.role in ['admin', 'teacher']
+        && (!('schoolName' in data) || (data.schoolName is string && data.schoolName.size() <= 160))
+        && data.deviceType is string && data.deviceType in ['desktop', 'mobile', 'tablet']
+        && (!('lastDeviceLabel' in data) || (data.lastDeviceLabel is string && data.lastDeviceLabel.size() <= 160))
+        && data.loginCount is number && data.loginCount >= 0 && data.loginCount <= 1000000
+        && data.createdPlansCount is number && data.createdPlansCount >= 0 && data.createdPlansCount <= 1000000
+        && data.exportedCount is number && data.exportedCount >= 0 && data.exportedCount <= 1000000
+        && data.weeklyLimit is number && data.weeklyLimit >= 1 && data.weeklyLimit <= 9999
+        && data.weeksUsed is number && data.weeksUsed >= 0 && data.weeksUsed <= 9999
+        && (!('currentTab' in data) || (data.currentTab is string && data.currentTab.size() <= 80))
+        && (!('activeDomain' in data) || (data.activeDomain is string && data.activeDomain.size() <= 160))
+        && data.thankYouSent is bool
+        && (!('thankYouSentAt' in data) || (data.thankYouSentAt is string && data.thankYouSentAt.size() <= 64))
+        && data.hasReplied is bool
+        && data.isOnline is bool
+        && data.createdAt is timestamp
+        && data.lastLoginAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceState(data, uid) {
+      return data.keys().hasAll(['ownerId', 'currentWeek', 'activeSubject', 'seasonTheme', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'currentWeek', 'activeSubject', 'seasonTheme',
+          'schoolSettings', 'tableConfig', 'uiVisibility',
+          'lastDriveBackupAt', 'lastDriveFileName', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == uid && isValidId(data.ownerId)
+        && data.currentWeek is number && data.currentWeek >= 1 && data.currentWeek <= 35
+        && isValidSubject(data.activeSubject)
+        && isValidSeason(data.seasonTheme)
+        && (!('schoolSettings' in data) || data.schoolSettings is map)
+        && (!('tableConfig' in data) || data.tableConfig is map)
+        && (!('uiVisibility' in data) || data.uiVisibility is map)
+        && (!('lastDriveBackupAt' in data) || (data.lastDriveBackupAt is string && data.lastDriveBackupAt.size() <= 64))
+        && (!('lastDriveFileName' in data) || (data.lastDriveFileName is string && data.lastDriveFileName.size() <= 200))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedLessonPlan(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'subject', 'grade', 'week', 'lessonNum',
+          'topic', 'title', 'rows', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'subject', 'grade', 'week', 'lessonNum',
+          'topic', 'title', 'dateStr', 'rows', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == uid && isValidId(data.ownerId)
+        && isValidSubject(data.subject)
+        && data.grade is number && data.grade >= 1 && data.grade <= 5
+        && data.week is number && data.week >= 1 && data.week <= 35
+        && data.lessonNum is number && data.lessonNum >= 1 && data.lessonNum <= 100
+        && data.topic is string && data.topic.size() <= 300
+        && data.title is string && data.title.size() <= 300
+        && (!('dateStr' in data) || (data.dateStr is string && data.dateStr.size() <= 160))
+        && data.rows is list && data.rows.size() <= 40
+        && (data.rows.size() == 0 || data.rows[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'eventType', 'deviceType', 'dateKey', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'eventType', 'deviceType', 'dateKey', 'subject', 'week', 'createdAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.eventType is string && data.eventType in ['login', 'create_plan', 'export_plan', 'drive_sync', 'save_week']
+        && data.deviceType is string && data.deviceType in ['desktop', 'mobile', 'tablet']
+        && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('subject' in data) || (data.subject is string && data.subject.size() <= 40))
+        && (!('week' in data) || (data.week is number && data.week >= 1 && data.week <= 35))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Admins collection
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isValidAdminRecord(incoming(), uid)
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // 2. Users collection (PII strictly restricted to Owner or Admin)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedOwner(uid)
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().lastLoginAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().thankYouSent == false
+        && incoming().hasReplied == false
+        && (
+          (isAdmin() && incoming().role == 'admin') ||
+          (!isAdmin() && incoming().role == 'teacher' && incoming().weeklyLimit == 4)
+        );
+
+      allow update: if isVerified()
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin full management (thank-you status, reply status, quota, role)
+          isAdmin() ||
+          // Action 2: Owner updates own activity/profile fields without elevating role or admin flags
+          (
+            isVerifiedOwner(uid)
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().weeklyLimit == existing().weeklyLimit
+            && incoming().thankYouSent == existing().thankYouSent
+            && incoming().hasReplied == existing().hasReplied
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'schoolName', 'deviceType', 'lastDeviceLabel',
+              'loginCount', 'createdPlansCount', 'exportedCount', 'weeksUsed',
+              'currentTab', 'activeDomain', 'isOnline', 'lastLoginAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(uid) && isAdmin();
+
+      // 2a. User Workspace State subcollection (Master Gate checks parent user doc)
+      match /workspace/{docId} {
+        allow get: if isValidId(uid) && isValidId(docId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin()) && resource.data.ownerId == uid;
+
+        allow create: if isVerified()
+          && isValidId(uid)
+          && isValidId(docId)
+          && isValidWorkspaceState(incoming(), uid)
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(uid) || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isVerified()
+          && isValidId(uid)
+          && isValidId(docId)
+          && isValidWorkspaceState(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isVerifiedOwner(uid)
+              && exists(/databases/$(database)/documents/users/$(uid))
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'currentWeek', 'activeSubject', 'seasonTheme', 'schoolSettings',
+                'tableConfig', 'uiVisibility', 'lastDriveBackupAt', 'lastDriveFileName', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(uid) && isValidId(docId) && (isVerifiedOwner(uid) || isAdmin());
+      }
+
+      // 2b. User Saved Lesson Plans subcollection
+      match /savedPlans/{planId} {
+        allow get: if isValidId(uid) && isValidId(planId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin()) && resource.data.ownerId == uid;
+
+        allow create: if isVerified()
+          && isValidId(uid)
+          && isValidId(planId)
+          && isValidSavedLessonPlan(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isVerifiedOwner(uid) || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isVerified()
+          && isValidId(uid)
+          && isValidId(planId)
+          && isValidSavedLessonPlan(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isVerifiedOwner(uid)
+              && exists(/databases/$(database)/documents/users/$(uid))
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'subject', 'grade', 'week', 'lessonNum', 'topic', 'title', 'dateStr', 'rows', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(uid) && isValidId(planId) && (isVerifiedOwner(uid) || isAdmin());
+      }
+    }
+
+    // 3. Activity Logs (Append-only real telemetry for Admin 7-day chart & user own logs)
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+  }
+}

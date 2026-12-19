@@ -1,8 +1,14 @@
-import React from 'react';
-import { SchoolSettings } from '../types/gdtc';
+import React, { useState, useRef, useEffect } from 'react';
+import { User } from 'firebase/auth';
+import { SchoolSettings, SubjectId } from '../types/gdtc';
+import { SUBJECTS_LIST, SUBJECTS_MAP } from '../data/multiSubjectData';
+import { SeasonTheme, UiVisibilityConfig, isUserAdmin } from '../lib/firebase';
 import {
-  Activity,
-  User,
+  Music,
+  Palette,
+  Landmark,
+  Leaf,
+  HeartHandshake,
   RotateCcw,
   ScanLine,
   Images,
@@ -11,190 +17,618 @@ import {
   Wand2,
   Printer,
   Calendar,
-  Grid,
-  Users,
-  BookOpen,
+  FolderOpen,
+  Megaphone,
+  Shield,
   Upload,
-  Settings
+  Settings,
+  Menu,
+  ChevronDown,
+  Wrench,
+  Cloud,
+  Sparkles,
+  Video,
+  Eye,
+  EyeOff,
+  LogIn,
+  LogOut,
+  Save,
+  Flower2,
+  Sun,
+  Wind,
+  Snowflake,
 } from 'lucide-react';
 
 interface HeaderProps {
+  activeSubject: SubjectId;
+  onSelectSubject: (subject: SubjectId) => void;
   activeTab: string;
   setActiveTab: (tab: string) => void;
   imageCount: number;
+  savedPlansCount: number;
   schoolSettings: SchoolSettings;
+  user: User | null;
+  onSignInGoogle: () => Promise<void>;
+  onSignOutGoogle: () => Promise<void>;
+  seasonTheme: SeasonTheme;
+  onChangeSeasonTheme: (season: SeasonTheme) => void;
+  uiVisibility: UiVisibilityConfig;
+  onUpdateUiVisibility: (patch: Partial<UiVisibilityConfig>) => void;
   onOpenSettings: () => void;
   onResetData: () => void;
   onOpenImport: () => void;
-  onOpenFormationStudio: () => void;
-  onOpenFormationLibrary: () => void;
-  onOpenPpctManager: () => void;
+  onOpenResources: () => void;
+  onOpenMediaStudio: (mode: 'image' | 'video') => void;
+  onOpenBackupDrive: () => void;
+  onOpenMediaComms: () => void;
+  onOpenAdmin: () => void;
   currentWeek: number;
-  onSelectCurrentWeek: () => void;
+  onChangeWeek: (nextWeek: number) => void;
+  onSaveCurrentWeek: () => Promise<void>;
 }
 
+const SUBJECT_ICON_MAP: Record<SubjectId, React.ComponentType<{ className?: string }>> = {
+  am_nhac: Music,
+  my_thuat: Palette,
+  lich_su: Landmark,
+  tnxh: Leaf,
+  dao_duc: HeartHandshake,
+};
+
+const SEASON_META: Record<
+  SeasonTheme,
+  { label: string; icon: React.ComponentType<{ className?: string }>; pillClass: string }
+> = {
+  xuan: { label: 'Xuân', icon: Flower2, pillClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  ha: { label: 'Hạ', icon: Sun, pillClass: 'bg-amber-50 text-amber-700 border-amber-200' },
+  thu: { label: 'Thu', icon: Wind, pillClass: 'bg-orange-50 text-orange-700 border-orange-200' },
+  dong: { label: 'Đông', icon: Snowflake, pillClass: 'bg-sky-50 text-sky-700 border-sky-200' },
+};
+
 export const Header: React.FC<HeaderProps> = ({
+  activeSubject,
+  onSelectSubject,
   activeTab,
   setActiveTab,
   imageCount,
-  schoolSettings,
+  savedPlansCount,
+  user,
+  onSignInGoogle,
+  onSignOutGoogle,
+  seasonTheme,
+  onChangeSeasonTheme,
+  uiVisibility,
+  onUpdateUiVisibility,
   onOpenSettings,
   onResetData,
   onOpenImport,
-  onOpenFormationStudio,
-  onOpenFormationLibrary,
-  onOpenPpctManager,
+  onOpenResources,
+  onOpenMediaStudio,
+  onOpenBackupDrive,
+  onOpenMediaComms,
+  onOpenAdmin,
   currentWeek,
-  onSelectCurrentWeek,
+  onChangeWeek,
+  onSaveCurrentWeek,
 }) => {
+  const [openMenu, setOpenMenu] = useState<'season' | 'tools' | 'week' | 'account' | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const subjectCfg = SUBJECTS_MAP[activeSubject];
+  const ActiveIcon = SUBJECT_ICON_MAP[activeSubject];
+  const SeasonIcon = SEASON_META[seasonTheme].icon;
+  const isAdmin = isUserAdmin(user);
+
+  const toggleMenu = (target: 'season' | 'tools' | 'week' | 'account') => {
+    setOpenMenu((prev) => (prev === target ? null : target));
+  };
+
   return (
-    <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs no-print">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between py-3 gap-3 border-b border-slate-100">
-          <div className="flex items-center space-x-3">
-            <div className="bg-blue-600 text-white p-2.5 rounded-2xl shadow-md flex items-center justify-center">
-              <Activity className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-extrabold text-lg text-slate-900 tracking-tight">SmartPlan GDTC Pro</h1>
-                <span className="px-2 py-0.5 text-[10px] font-bold bg-blue-100 text-blue-700 rounded-md">GDPT 2018</span>
+    <header ref={headerRef} className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs no-print">
+      <div className="px-3 sm:px-5">
+        {/* Top Compact Bar — Matching PE SmartPlan 2.0 Screenshot */}
+        <div className="h-14 flex items-center justify-between gap-2">
+          {/* Left: Sidebar Toggle + Brand */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => onUpdateUiVisibility({ sidebarOpen: !uiVisibility.sidebarOpen })}
+              title={uiVisibility.sidebarOpen ? 'Ẩn menu bên trái' : 'Hiện menu bên trái'}
+              className="px-2 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center gap-1 transition cursor-pointer shrink-0"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`${subjectCfg.accentBg} text-white w-9 h-9 rounded-xl shadow-xs flex items-center justify-center shrink-0 transition-colors`}
+              >
+                <ActiveIcon className="w-5 h-5" />
               </div>
-              <p className="text-xs text-slate-500">Bóc tách ảnh SGK · Thư viện kịch bản · Sinh kế hoạch bài dạy chuẩn</p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h1 className="font-extrabold text-sm sm:text-base text-slate-900 tracking-tight truncate">
+                    Smart Plan <span className="text-emerald-600">2.0</span>
+                  </h1>
+                  <span className="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">
+                    {subjectCfg.shortName}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 truncate hidden sm:block">
+                  Giáo án 5 môn · GDPT 2018 · CV 2345
+                </p>
+              </div>
             </div>
           </div>
 
-          {/* Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Right: Season, Thư viện, Công cụ ▾, Tuần X, Tài khoản/Admin, Cài đặt */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Season Theme Switcher */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleMenu('season')}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${SEASON_META[seasonTheme].pillClass}`}
+                title="Đổi giao diện theo mùa"
+              >
+                <SeasonIcon className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{SEASON_META[seasonTheme].label}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+
+              {openMenu === 'season' && (
+                <div className="absolute right-0 mt-1.5 w-36 bg-white rounded-xl shadow-xl border border-slate-200 p-1.5 z-50 space-y-1">
+                  {(['xuan', 'ha', 'thu', 'dong'] as SeasonTheme[]).map((s) => {
+                    const Icon = SEASON_META[s].icon;
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => {
+                          onChangeSeasonTheme(s);
+                          setOpenMenu(null);
+                        }}
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer ${
+                          seasonTheme === s
+                            ? 'bg-emerald-50 text-emerald-800'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" /> Mùa {SEASON_META[s].label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Thư viện (N) */}
             <button
-              onClick={onSelectCurrentWeek}
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
+              type="button"
+              onClick={onOpenResources}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
             >
-              <Calendar className="w-3.5 h-3.5" />
-              TUẦN HIỆN HÀNH ({currentWeek})
+              <FolderOpen className="w-3.5 h-3.5 text-blue-600" />
+              <span className="hidden md:inline">Thư viện</span>
+              <span className="text-[11px] font-extrabold text-slate-500 tabular-nums">({savedPlansCount})</span>
             </button>
 
-            <button
-              onClick={onOpenFormationLibrary}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-xs"
-            >
-              <Grid className="w-3.5 h-3.5" />
-              Kho Sơ Đồ
-            </button>
+            {/* Công cụ ▾ Dropdown (Flexible Show/Hide + Media AI + Backup/Drive) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleMenu('tools')}
+                className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Wrench className="w-3.5 h-3.5 text-slate-600" />
+                <span className="hidden sm:inline">Công cụ</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
 
-            <button
-              onClick={onOpenFormationStudio}
-              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-xs"
-            >
-              <Users className="w-3.5 h-3.5" />
-              Studio Đội Hình
-            </button>
+              {openMenu === 'tools' && (
+                <div className="absolute right-0 mt-1.5 w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 space-y-1">
+                  <p className="px-2.5 pt-1 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Ẩn / Hiện Menu & Công Cụ Linh Hoạt
+                  </p>
+                  {[
+                    { key: 'sidebarOpen' as const, label: 'Menu phân hệ bên trái (Sidebar)' },
+                    { key: 'showBanner' as const, label: 'Banner tiêu đề đầu trang' },
+                    { key: 'showSubjectBar' as const, label: 'Thanh chuyển nhanh 5 bộ môn' },
+                    { key: 'showQuickTools' as const, label: 'Thanh 6 bước soạn giảng phía trên' },
+                  ].map((item) => {
+                    const visible = uiVisibility[item.key];
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => onUpdateUiVisibility({ [item.key]: !visible })}
+                        className="w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-between cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          {visible ? (
+                            <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+                          )}
+                          {item.label}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            visible ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {visible ? 'Hiện' : 'Ẩn'}
+                        </span>
+                      </button>
+                    );
+                  })}
 
-            <button
-              onClick={onOpenPpctManager}
-              className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-xs"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              PPCT 3 Khối
-            </button>
+                  <div className="my-1.5 border-t border-slate-100" />
+                  <p className="px-2.5 pt-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Sản Xuất Học Liệu & Đồng Bộ
+                  </p>
 
-            <button
-              onClick={onOpenImport}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-xs"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Nạp File Giáo Án
-            </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenMediaStudio('image');
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-indigo-50 text-xs font-bold text-indigo-900 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-indigo-600" /> Tạo Ảnh Học Liệu AI
+                  </button>
 
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenMediaStudio('video');
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-rose-50 text-xs font-bold text-rose-900 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Video className="w-4 h-4 text-rose-600" /> Tạo Video Minh Họa AI
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenBackupDrive();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-emerald-50 text-xs font-bold text-emerald-900 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Cloud className="w-4 h-4 text-emerald-600" /> Sao lưu, Phục hồi & Đồng bộ Drive
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenImport();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4 text-blue-600" /> Nạp File Giáo Án (.docx / .pdf)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenMediaComms();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Megaphone className="w-4 h-4 text-amber-600" /> Phòng Truyền Thông FB / Zalo
+                  </button>
+
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onResetData();
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg hover:bg-red-50 text-xs font-semibold text-red-600 flex items-center gap-2 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Khôi phục dữ liệu gốc 5 môn
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Tuần X Selector + Save Current Week (Emerald Button matching PE SmartPlan 2.0) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleMenu('week')}
+                className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition cursor-pointer tabular-nums"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                Tuần {currentWeek}
+                <ChevronDown className="w-3 h-3 opacity-80" />
+              </button>
+
+              {openMenu === 'week' && (
+                <div className="absolute right-0 mt-1.5 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 p-3 z-50 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-900">Chọn Tuần Hiện Hành</span>
+                    <span className="text-[11px] font-bold text-emerald-700">Tuần {currentWeek}/35</span>
+                  </div>
+                  <div className="grid grid-cols-7 gap-1">
+                    {Array.from({ length: 35 }, (_, i) => i + 1).map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => {
+                          onChangeWeek(w);
+                          setOpenMenu(null);
+                        }}
+                        className={`py-1 rounded-lg text-[11px] font-bold tabular-nums cursor-pointer ${
+                          w === currentWeek
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-slate-50 hover:bg-emerald-50 text-slate-700'
+                        }`}
+                      >
+                        {w}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        void onSaveCurrentWeek();
+                      }}
+                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" /> Lưu Tuần {currentWeek} Hiện Hành
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenBackupDrive();
+                      }}
+                      className="w-full py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Cloud className="w-3.5 h-3.5 text-emerald-600" /> Đồng bộ Tuần lên Google Drive
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* User Account / Google Sign-In Chip (Exact match to "hung le Admin") */}
+            {user ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => toggleMenu('account')}
+                  className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || 'User'}
+                      className="w-5 h-5 rounded-full border border-slate-200"
+                    />
+                  ) : (
+                    <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center">
+                      {(user.displayName || 'U').charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="max-w-[96px] truncate hidden sm:inline">
+                    {user.displayName || user.email?.split('@')[0]}
+                  </span>
+                  {isAdmin && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                      Admin
+                    </span>
+                  )}
+                </button>
+
+                {openMenu === 'account' && (
+                  <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 space-y-1">
+                    <div className="px-2.5 py-2 border-b border-slate-100">
+                      <p className="text-xs font-extrabold text-slate-900 truncate">{user.displayName}</p>
+                      <p className="text-[11px] text-slate-500 truncate">{user.email}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenAdmin();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-emerald-50 text-xs font-bold text-emerald-800 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Shield className="w-4 h-4 text-emerald-600" /> Mở Màn Hình Quản Trị
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenBackupDrive();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Cloud className="w-4 h-4 text-blue-600" /> Sao lưu & Đồng bộ Drive
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        void onSignOutGoogle();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-red-50 text-xs font-bold text-red-600 flex items-center gap-2 cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" /> Đăng xuất
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void onSignInGoogle()}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Đăng nhập</span>
+              </button>
+            )}
+
+            {/* Settings Gear */}
             <button
+              type="button"
               onClick={onOpenSettings}
-              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium transition flex items-center gap-1.5"
-              title="Thông tin trường học & Giáo viên"
+              className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 transition cursor-pointer"
+              title="Cài đặt Trường học & Giáo viên"
             >
-              <User className="w-3.5 h-3.5 text-blue-600" />
-              <span className="font-semibold uppercase truncate max-w-[150px]">{schoolSettings.teacherName || 'LÊ QUỐC HƯNG'}</span>
-              <span className="text-slate-400">· {schoolSettings.schoolName}</span>
-              <Settings className="w-3 h-3 text-slate-400 ml-1" />
-            </button>
-
-            <button
-              onClick={onResetData}
-              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition"
-              title="Khôi phục dữ liệu gốc"
-            >
-              <RotateCcw className="w-4 h-4" />
+              <Settings className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* 6 Tabs Navigation */}
-        <nav className="flex space-x-6 -mb-px overflow-x-auto py-1">
-          <button
-            onClick={() => setActiveTab('tab-scan')}
-            className={`py-2.5 px-1 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-2 whitespace-nowrap transition ${
-              activeTab === 'tab-scan'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <ScanLine className="w-4 h-4" /> 1. Quét & Bóc Tách SGK
-          </button>
+        {/* Collapsible 5-Subject Switcher Row */}
+        {uiVisibility.showSubjectBar && (
+          <div className="py-2 border-t border-slate-100 flex items-center justify-between gap-3 overflow-x-auto">
+            <div className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 shrink-0">
+              {SUBJECTS_LIST.map((subj) => {
+                const Icon = SUBJECT_ICON_MAP[subj.id];
+                const isActive = activeSubject === subj.id;
+                return (
+                  <button
+                    key={subj.id}
+                    type="button"
+                    onClick={() => onSelectSubject(subj.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                      isActive
+                        ? `${subj.accentBg} text-white shadow-xs`
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{subj.name}</span>
+                    <span
+                      className={`text-[10px] font-semibold px-1.5 py-0.2 rounded ${
+                        isActive ? 'bg-white/20 text-white' : 'bg-slate-200/70 text-slate-500'
+                      }`}
+                    >
+                      L{subj.grades[0]}–{subj.grades[subj.grades.length - 1]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-          <button
-            onClick={() => setActiveTab('tab-img-library')}
-            className={`py-2.5 px-1 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-2 whitespace-nowrap transition ${
-              activeTab === 'tab-img-library'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Images className="w-4 h-4" /> 2. Thư Viện Ảnh ({imageCount})
-          </button>
+            <div className="hidden xl:flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Shield className="w-3.5 h-3.5 text-emerald-400" /> Quản Trị
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenMediaStudio('image')}
+                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> Ảnh & Video AI
+              </button>
+            </div>
+          </div>
+        )}
 
-          <button
-            onClick={() => setActiveTab('tab-extract')}
-            className={`py-2.5 px-1 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-2 whitespace-nowrap transition ${
-              activeTab === 'tab-extract'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <FileText className="w-4 h-4" /> 3. Giáo Án Mẫu & Sửa Trực Tiếp
-          </button>
+        {/* Collapsible 6-Step Tabs Row */}
+        {uiVisibility.showQuickTools && (
+          <nav className="flex space-x-5 -mb-px overflow-x-auto border-t border-slate-100 py-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('tab-scan')}
+              className={`py-2 px-1 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                activeTab === 'tab-scan'
+                  ? 'border-emerald-600 text-emerald-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <ScanLine className="w-3.5 h-3.5" /> 1. Quét & Bóc Tách SGK
+            </button>
 
-          <button
-            onClick={() => setActiveTab('tab-library')}
-            className={`py-2.5 px-1 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-2 whitespace-nowrap transition ${
-              activeTab === 'tab-library'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Library className="w-4 h-4" /> 4. Thư Viện Kịch Bản
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('tab-img-library')}
+              className={`py-2 px-1 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                activeTab === 'tab-img-library'
+                  ? 'border-emerald-600 text-emerald-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Images className="w-3.5 h-3.5" /> 2. Thư Viện Ảnh ({imageCount})
+            </button>
 
-          <button
-            onClick={() => setActiveTab('tab-generator')}
-            className={`py-2.5 px-1 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-2 whitespace-nowrap transition ${
-              activeTab === 'tab-generator'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Wand2 className="w-4 h-4" /> 5. Sinh Giáo Án Tuần Mới
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('tab-extract')}
+              className={`py-2 px-1 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                activeTab === 'tab-extract'
+                  ? 'border-emerald-600 text-emerald-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" /> 3. Giáo Án Mẫu & Sửa Trực Tiếp
+            </button>
 
-          <button
-            onClick={() => setActiveTab('tab-export')}
-            className={`py-2.5 px-1 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-2 whitespace-nowrap transition ${
-              activeTab === 'tab-export'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Printer className="w-4 h-4" /> 6. Xem Trước & In
-          </button>
-        </nav>
+            <button
+              type="button"
+              onClick={() => setActiveTab('tab-library')}
+              className={`py-2 px-1 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                activeTab === 'tab-library'
+                  ? 'border-emerald-600 text-emerald-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Library className="w-3.5 h-3.5" /> 4. Thư Viện Kịch Bản
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('tab-generator')}
+              className={`py-2 px-1 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                activeTab === 'tab-generator'
+                  ? 'border-emerald-600 text-emerald-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Wand2 className="w-3.5 h-3.5" /> 5. Sinh Giáo Án Tuần Mới
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('tab-export')}
+              className={`py-2 px-1 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                activeTab === 'tab-export'
+                  ? 'border-emerald-600 text-emerald-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Printer className="w-3.5 h-3.5" /> 6. Xem Trước & In
+            </button>
+          </nav>
+        )}
       </div>
     </header>
   );

@@ -93,7 +93,7 @@ export const SelectCellModal: React.FC<SelectCellModalProps> = ({
           {/* Pick Column */}
           <div>
             <label className="block font-semibold text-slate-700 mb-1.5">
-              2. Chọn Cột Chèn (Theo Chuẩn Quy Phạm Môn GDTC):
+              2. Chọn Vị Trí Chèn Ảnh Trong Bảng Giáo Án:
             </label>
             <div className="grid grid-cols-2 gap-2.5">
               <label
@@ -105,7 +105,7 @@ export const SelectCellModal: React.FC<SelectCellModalProps> = ({
               >
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-xs flex items-center gap-1.5">
-                    <ImageIcon className="w-3.5 h-3.5 text-blue-600" /> Cột Nội Dung
+                    <ImageIcon className="w-3.5 h-3.5 text-blue-600" /> Hình SGK (Cột GV)
                   </span>
                   <input
                     type="radio"
@@ -116,7 +116,7 @@ export const SelectCellModal: React.FC<SelectCellModalProps> = ({
                   />
                 </div>
                 <p className="text-[10px] text-slate-500 mt-0.5">
-                  Chuẩn cho <strong>Ảnh Động Tác Kỹ Thuật SGK</strong> (Khám phá kiến thức mới)
+                  Hiển thị trực tiếp dưới yêu cầu quan sát trong <strong>Hoạt động của giáo viên</strong> (mẫu 2 cột) hoặc Cột Nội dung.
                 </p>
               </label>
 
@@ -140,7 +140,7 @@ export const SelectCellModal: React.FC<SelectCellModalProps> = ({
                   />
                 </div>
                 <p className="text-[10px] text-slate-500 mt-0.5">
-                  Chuẩn cho <strong>Sơ đồ Đội hình, Luyện tập & Trò chơi</strong>
+                  Dùng cho <strong>Sơ đồ lớp học / Phiếu nhóm</strong> (hiển thị khi bật tùy chọn Khung Sơ đồ).
                 </p>
               </label>
             </div>

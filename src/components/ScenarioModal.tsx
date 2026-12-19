@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { ScenarioItem } from '../types/gdtc';
+import { ScenarioItem, SubjectId } from '../types/gdtc';
+import { SUBJECTS_MAP } from '../data/multiSubjectData';
 import { X, Save, Sparkles } from 'lucide-react';
 
 interface ScenarioModalProps {
@@ -7,6 +8,7 @@ interface ScenarioModalProps {
   onClose: () => void;
   scenarioToEdit: ScenarioItem | null;
   onSave: (scenario: ScenarioItem) => void;
+  activeSubject?: SubjectId;
 }
 
 export const ScenarioModal: React.FC<ScenarioModalProps> = ({
@@ -14,11 +16,13 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
   onClose,
   scenarioToEdit,
   onSave,
+  activeSubject = 'am_nhac',
 }) => {
+  const subjectCfg = SUBJECTS_MAP[activeSubject];
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ScenarioItem['category']>('Động tác mới');
   const [grade, setGrade] = useState('Chung');
-  const [lvd, setLvd] = useState('5-7 phút');
+  const [lvd, setLvd] = useState('10 - 12 phút');
   const [gv, setGv] = useState('');
   const [hs, setHs] = useState('');
 
@@ -34,7 +38,7 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
       setTitle('');
       setCategory('Động tác mới');
       setGrade('Chung');
-      setLvd('5-7 phút');
+      setLvd('10 - 12 phút');
       setGv('');
       setHs('');
     }
@@ -47,7 +51,8 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
     if (!title.trim()) return;
 
     const item: ScenarioItem = {
-      id: scenarioToEdit ? scenarioToEdit.id : `sc_${Date.now()}`,
+      id: scenarioToEdit ? scenarioToEdit.id : `sc_${activeSubject}_${Date.now()}`,
+      subject: scenarioToEdit?.subject || activeSubject,
       title,
       category,
       grade,
@@ -56,6 +61,7 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
       hs
     };
     onSave(item);
+    onClose();
   };
 
   return (
@@ -63,8 +69,8 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
       <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-blue-600" />
-            {scenarioToEdit ? 'Chỉnh Sửa Kịch Bản Giảng Dạy' : 'Thêm Kịch Bản Mới'}
+            <Sparkles className={`w-5 h-5 ${subjectCfg.accentText}`} />
+            {scenarioToEdit ? `Chỉnh Sửa Kịch Bản (${subjectCfg.name})` : `Thêm Kịch Bản Mới · ${subjectCfg.name}`}
           </h3>
           <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200">
             <X className="w-5 h-5" />
@@ -73,12 +79,12 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Tên Kịch Bản</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Tên Kịch Bản Sư Phạm</label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="VD: Kịch bản dạy động tác mới theo nhóm..."
+              placeholder={`VD: Kịch bản tổ chức hoạt động khám phá môn ${subjectCfg.name}...`}
               required
               className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
             />
@@ -86,16 +92,17 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Thể Loại</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Giai Đoạn Tiết Học</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ScenarioItem['category'])}
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs bg-white focus:ring-2 focus:ring-blue-500"
               >
-                <option value="Động tác mới">Động tác mới</option>
-                <option value="Luyện tập">Luyện tập</option>
-                <option value="Trò chơi">Trò chơi</option>
-                <option value="Hồi tĩnh">Hồi tĩnh</option>
+                <option value="Mở đầu">1. Khởi động / Mở đầu</option>
+                <option value="Động tác mới">2. Khám phá / Kiến thức mới</option>
+                <option value="Luyện tập">3. Luyện tập / Thực hành</option>
+                <option value="Trò chơi">Trò chơi học tập</option>
+                <option value="Vận dụng">4. Vận dụng / Trải nghiệm</option>
               </select>
             </div>
             <div>
@@ -105,14 +112,16 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
                 onChange={(e) => setGrade(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs bg-white focus:ring-2 focus:ring-blue-500"
               >
-                <option value="Chung">Chung</option>
-                <option value="1">Khối 1</option>
-                <option value="3">Khối 3</option>
-                <option value="5">Khối 5</option>
+                <option value="Chung">Dùng chung các khối</option>
+                {subjectCfg.grades.map((g) => (
+                  <option key={g} value={String(g)}>
+                    Khối {g}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Thời lượng (LVĐ)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">{subjectCfg.col2Label}</label>
               <input
                 type="text"
                 value={lvd}
@@ -123,23 +132,23 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Hoạt động của Giáo viên (Cột 3)</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">{subjectCfg.col3Label}</label>
             <textarea
               rows={4}
               value={gv}
               onChange={(e) => setGv(e.target.value)}
-              placeholder="- GV làm mẫu 2-3 lần..."
+              placeholder="- GV tổ chức quan sát tranh SGK, gợi mở câu hỏi..."
               className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Hoạt động của Học sinh (Cột 4)</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">{subjectCfg.col4Label}</label>
             <textarea
               rows={4}
               value={hs}
               onChange={(e) => setHs(e.target.value)}
-              placeholder="- HS quan sát và làm theo hiệu lệnh..."
+              placeholder="- HS thảo luận cặp đôi, trình bày sản phẩm..."
               className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -154,7 +163,7 @@ export const ScenarioModal: React.FC<ScenarioModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-sm"
+              className={`px-4 py-2 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-sm`}
             >
               <Save className="w-4 h-4" /> Lưu Kịch Bản
             </button>

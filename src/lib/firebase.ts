@@ -1,0 +1,608 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
+  User,
+} from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  getDocFromServer,
+  setDoc,
+  updateDoc,
+  collection,
+  query,
+  where,
+  orderBy,
+  limit,
+  getDocs,
+  serverTimestamp,
+  Timestamp,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  LessonTableConfig,
+  SchoolSettings,
+  SubjectId,
+} from '../types/gdtc';
+import { MasterPlanItem } from '../data/masterTemplateTuan8';
+
+export const ADMIN_EMAIL = 'lehung840110@gmail.com';
+
+// Single Firebase App instance shared by Auth, Firestore, and Google Drive OAuth
+const app = initializeApp(firebaseConfig);
+
+export const db = getFirestore(
+  app,
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId || '(default)'
+);
+export const auth = getAuth(app);
+
+// In-memory ONLY OAuth access token for Google Drive (never persisted in localStorage/sessionStorage)
+let cachedDriveAccessToken: string | null = null;
+let cachedDriveTokenExpiry = 0;
+
+export function getCachedDriveAccessToken(): string | null {
+  if (!cachedDriveAccessToken) return null;
+  if (Date.now() > cachedDriveTokenExpiry) {
+    cachedDriveAccessToken = null;
+    return null;
+  }
+  return cachedDriveAccessToken;
+}
+
+export function clearCachedDriveAccessToken(): void {
+  cachedDriveAccessToken = null;
+  cachedDriveTokenExpiry = 0;
+}
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+// Validate connection to Firestore on initial boot
+async function testConnection(): Promise<void> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
+
+export type SeasonTheme = 'xuan' | 'ha' | 'thu' | 'dong';
+
+export interface UiVisibilityConfig {
+  sidebarOpen: boolean;
+  sidebarPinned: boolean;
+  showBanner: boolean;
+  showSubjectBar: boolean;
+  showColumnSelector: boolean;
+  showQuickTools: boolean;
+  bannerTitle: string;
+  bannerSubtitle: string;
+}
+
+export const DEFAULT_UI_VISIBILITY: UiVisibilityConfig = {
+  sidebarOpen: true,
+  sidebarPinned: true,
+  showBanner: true,
+  showSubjectBar: true,
+  showColumnSelector: true,
+  showQuickTools: true,
+  bannerTitle: 'Smart Plan 2.0 · Hệ Thống Soạn Giảng 5 Bộ Môn GDPT 2018',
+  bannerSubtitle: 'Mẫu 2 cột CV 2345 chuẩn · Đồng bộ Cloud & Google Drive · Sản xuất học liệu Ảnh & Video AI',
+};
+
+export interface UserProfileRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  role: 'admin' | 'teacher';
+  schoolName?: string;
+  deviceType: 'desktop' | 'mobile' | 'tablet';
+  lastDeviceLabel?: string;
+  loginCount: number;
+  createdPlansCount: number;
+  exportedCount: number;
+  weeklyLimit: number;
+  weeksUsed: number;
+  currentTab?: string;
+  activeDomain?: string;
+  thankYouSent: boolean;
+  thankYouSentAt?: string;
+  hasReplied: boolean;
+  isOnline: boolean;
+  createdAt?: Timestamp | null;
+  lastLoginAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ActivityLogRecord {
+  id: string;
+  uid: string;
+  email: string;
+  displayName: string;
+  eventType: 'login' | 'create_plan' | 'export_plan' | 'drive_sync' | 'save_week';
+  deviceType: 'desktop' | 'mobile' | 'tablet';
+  dateKey: string;
+  subject?: string;
+  week?: number;
+  createdAt?: Timestamp | null;
+}
+
+export interface CloudWorkspaceState {
+  ownerId: string;
+  currentWeek: number;
+  activeSubject: SubjectId;
+  seasonTheme: SeasonTheme;
+  schoolSettings?: SchoolSettings;
+  tableConfig?: LessonTableConfig;
+  uiVisibility?: UiVisibilityConfig;
+  lastDriveBackupAt?: string;
+  lastDriveFileName?: string;
+  updatedAt?: Timestamp | null;
+}
+
+export function isUserAdmin(user: User | null): boolean {
+  if (!user || !user.email) return false;
+  return user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() && user.emailVerified;
+}
+
+export function detectDeviceInfo(): { deviceType: 'desktop' | 'mobile' | 'tablet'; label: string } {
+  if (typeof navigator === 'undefined') {
+    return { deviceType: 'desktop', label: 'Máy tính' };
+  }
+  const ua = navigator.userAgent || '';
+  const isTablet = /iPad|Tablet|PlayBook|Silk/i.test(ua);
+  const isMobile = !isTablet && /Mobi|Android|iPhone|iPod/i.test(ua);
+  const deviceType: 'desktop' | 'mobile' | 'tablet' = isTablet
+    ? 'tablet'
+    : isMobile
+    ? 'mobile'
+    : 'desktop';
+  const os = /Windows/i.test(ua)
+    ? 'Windows'
+    : /Mac OS/i.test(ua)
+    ? 'macOS'
+    : /Android/i.test(ua)
+    ? 'Android'
+    : /iPhone|iPad/i.test(ua)
+    ? 'iOS'
+    : 'Trình duyệt';
+  const browser = /Edg/i.test(ua)
+    ? 'Edge'
+    : /Chrome/i.test(ua)
+    ? 'Chrome'
+    : /Safari/i.test(ua)
+    ? 'Safari'
+    : /Firefox/i.test(ua)
+    ? 'Firefox'
+    : 'Web';
+  return {
+    deviceType,
+    label: `${deviceType === 'mobile' ? 'Điện thoại' : deviceType === 'tablet' ? 'Máy tính bảng' : 'Máy tính'} · ${os} (${browser})`,
+  };
+}
+
+export function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function buildGoogleProvider(includeDriveScope: boolean): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  if (includeDriveScope) {
+    provider.addScope('https://www.googleapis.com/auth/drive.file');
+  }
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return provider;
+}
+
+export async function signInWithGoogle(includeDriveScope = true): Promise<{
+  user: User;
+  driveAccessToken: string | null;
+}> {
+  const provider = buildGoogleProvider(includeDriveScope);
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const accessToken = credential?.accessToken || null;
+  if (accessToken && includeDriveScope) {
+    cachedDriveAccessToken = accessToken;
+    cachedDriveTokenExpiry = Date.now() + 50 * 60 * 1000;
+  }
+  await syncUserProfileOnLogin(result.user);
+  return { user: result.user, driveAccessToken: accessToken };
+}
+
+export async function requestDriveAccessToken(): Promise<string> {
+  const existing = getCachedDriveAccessToken();
+  if (existing) return existing;
+  const provider = buildGoogleProvider(true);
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const token = credential?.accessToken;
+  if (!token) {
+    throw new Error('Không nhận được quyền truy cập Google Drive. Vui lòng thử đăng nhập lại.');
+  }
+  cachedDriveAccessToken = token;
+  cachedDriveTokenExpiry = Date.now() + 50 * 60 * 1000;
+  await syncUserProfileOnLogin(result.user);
+  return token;
+}
+
+export async function signOutGoogle(): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  clearCachedDriveAccessToken();
+  if (uid) {
+    try {
+      const userRef = doc(db, 'users', uid);
+      const snap = await getDoc(userRef);
+      if (snap.exists()) {
+        await updateDoc(userRef, {
+          isOnline: false,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch {
+      // Ignore offline/sign-out race
+    }
+  }
+  await signOut(auth);
+}
+
+export function subscribeAuth(callback: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, callback);
+}
+
+export async function syncUserProfileOnLogin(
+  user: User,
+  schoolName?: string,
+  currentTab?: string
+): Promise<UserProfileRecord | null> {
+  if (!user.uid || !user.email || !user.emailVerified) return null;
+  const userPath = `users/${user.uid}`;
+  const userRef = doc(db, 'users', user.uid);
+  const device = detectDeviceInfo();
+  const domain = typeof window !== 'undefined' ? window.location.hostname : 'smartplan';
+  const admin = isUserAdmin(user);
+
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) {
+      const newProfile = {
+        uid: user.uid,
+        email: user.email,
+        displayName: (user.displayName || user.email.split('@')[0] || 'Giáo viên').slice(0, 120),
+        photoURL: (user.photoURL || '').slice(0, 500),
+        role: admin ? ('admin' as const) : ('teacher' as const),
+        schoolName: (schoolName || '').slice(0, 160),
+        deviceType: device.deviceType,
+        lastDeviceLabel: device.label.slice(0, 160),
+        loginCount: 1,
+        createdPlansCount: 0,
+        exportedCount: 0,
+        weeklyLimit: admin ? 999 : 4,
+        weeksUsed: 0,
+        currentTab: (currentTab || 'Xem trước & In').slice(0, 80),
+        activeDomain: domain.slice(0, 160),
+        thankYouSent: false,
+        hasReplied: false,
+        isOnline: true,
+        createdAt: serverTimestamp(),
+        lastLoginAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(userRef, newProfile);
+      await logUserActivity(user, 'login');
+      return {
+        ...newProfile,
+        createdAt: null,
+        lastLoginAt: null,
+        updatedAt: null,
+      };
+    } else {
+      const existingData = snap.data() as UserProfileRecord;
+      const nextLoginCount = (existingData.loginCount || 0) + 1;
+      await updateDoc(userRef, {
+        displayName: (user.displayName || existingData.displayName || 'Giáo viên').slice(0, 120),
+        photoURL: (user.photoURL || existingData.photoURL || '').slice(0, 500),
+        deviceType: device.deviceType,
+        lastDeviceLabel: device.label.slice(0, 160),
+        loginCount: nextLoginCount,
+        currentTab: (currentTab || existingData.currentTab || 'Xem trước & In').slice(0, 80),
+        activeDomain: domain.slice(0, 160),
+        isOnline: true,
+        lastLoginAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await logUserActivity(user, 'login');
+      return {
+        ...existingData,
+        loginCount: nextLoginCount,
+        deviceType: device.deviceType,
+        lastDeviceLabel: device.label,
+        isOnline: true,
+      };
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, userPath);
+  }
+}
+
+export async function logUserActivity(
+  user: User,
+  eventType: ActivityLogRecord['eventType'],
+  meta?: { subject?: SubjectId; week?: number }
+): Promise<void> {
+  if (!user.uid || !user.email || !user.emailVerified) return;
+  const device = detectDeviceInfo();
+  const logId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const path = `activityLogs/${logId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      uid: user.uid,
+      email: user.email,
+      displayName: (user.displayName || user.email.split('@')[0] || 'Giáo viên').slice(0, 120),
+      eventType,
+      deviceType: device.deviceType,
+      dateKey: getTodayDateKey(),
+      createdAt: serverTimestamp(),
+    };
+    if (meta?.subject) payload.subject = meta.subject;
+    if (meta?.week && meta.week >= 1 && meta.week <= 35) payload.week = meta.week;
+    await setDoc(doc(db, 'activityLogs', logId), payload);
+  } catch (error) {
+    console.warn('Activity log notice:', error);
+  }
+}
+
+export async function recordUserUsageMetric(
+  user: User,
+  metric: 'createdPlansCount' | 'exportedCount',
+  meta?: { subject?: SubjectId; week?: number; currentTab?: string; schoolName?: string }
+): Promise<void> {
+  if (!user.uid || !user.emailVerified) return;
+  const path = `users/${user.uid}`;
+  try {
+    const ref = doc(db, 'users', user.uid);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    const data = snap.data() as UserProfileRecord;
+    const updatePatch: Record<string, unknown> = {
+      [metric]: (data[metric] || 0) + 1,
+      isOnline: true,
+      updatedAt: serverTimestamp(),
+    };
+    if (meta?.currentTab) updatePatch.currentTab = meta.currentTab.slice(0, 80);
+    if (meta?.schoolName) updatePatch.schoolName = meta.schoolName.slice(0, 160);
+    await updateDoc(ref, updatePatch);
+    await logUserActivity(
+      user,
+      metric === 'createdPlansCount' ? 'create_plan' : 'export_plan',
+      { subject: meta?.subject, week: meta?.week }
+    );
+  } catch (error) {
+    console.warn('Usage metric sync notice:', path, error);
+  }
+}
+
+export async function saveWorkspaceToCloud(
+  user: User,
+  payload: Omit<CloudWorkspaceState, 'ownerId' | 'updatedAt'>
+): Promise<void> {
+  if (!user.uid || !user.emailVerified) return;
+  const path = `users/${user.uid}/workspace/state`;
+  try {
+    const ref = doc(db, 'users', user.uid, 'workspace', 'state');
+    const cleanData: Record<string, unknown> = {
+      ownerId: user.uid,
+      currentWeek: Math.min(35, Math.max(1, Number(payload.currentWeek) || 10)),
+      activeSubject: payload.activeSubject,
+      seasonTheme: payload.seasonTheme,
+      updatedAt: serverTimestamp(),
+    };
+    if (payload.schoolSettings) cleanData.schoolSettings = payload.schoolSettings;
+    if (payload.tableConfig) cleanData.tableConfig = payload.tableConfig;
+    if (payload.uiVisibility) cleanData.uiVisibility = payload.uiVisibility;
+    if (payload.lastDriveBackupAt) cleanData.lastDriveBackupAt = payload.lastDriveBackupAt.slice(0, 64);
+    if (payload.lastDriveFileName) cleanData.lastDriveFileName = payload.lastDriveFileName.slice(0, 200);
+    await setDoc(ref, cleanData, { merge: true });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadWorkspaceFromCloud(user: User): Promise<CloudWorkspaceState | null> {
+  if (!user.uid) return null;
+  const path = `users/${user.uid}/workspace/state`;
+  try {
+    const snap = await getDoc(doc(db, 'users', user.uid, 'workspace', 'state'));
+    if (!snap.exists()) return null;
+    return snap.data() as CloudWorkspaceState;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+// Strip huge inline base64 blobs before saving lesson plan snapshot to Firestore (1MB doc limit)
+function sanitizeRowsForFirestore(rows: MasterPlanItem['rows']) {
+  return rows.slice(0, 40).map((r) => ({
+    content: r.content || '',
+    lvd: r.lvd || '',
+    gv: r.gv || '',
+    hs: r.hs || '',
+    contentImgTitle: r.contentImgTitle || '',
+    hsImgTitle: r.hsImgTitle || '',
+    contentImgUrl: r.contentImgUrl && r.contentImgUrl.length < 4000 ? r.contentImgUrl : '',
+    hsImgUrl: r.hsImgUrl && r.hsImgUrl.length < 4000 ? r.hsImgUrl : '',
+  }));
+}
+
+export async function saveCurrentWeekPlanToCloud(
+  user: User,
+  plan: MasterPlanItem
+): Promise<void> {
+  if (!user.uid || !user.emailVerified) return;
+  const resolvedSubject: SubjectId = plan.subject || 'dao_duc';
+  const planId = `${resolvedSubject}_k${plan.grade}_w${plan.week}_t${plan.lessonNum}`;
+  const path = `users/${user.uid}/savedPlans/${planId}`;
+  try {
+    const ref = doc(db, 'users', user.uid, 'savedPlans', planId);
+    const snap = await getDoc(ref);
+    const baseData = {
+      ownerId: user.uid,
+      subject: resolvedSubject,
+      grade: plan.grade,
+      week: plan.week,
+      lessonNum: plan.lessonNum,
+      topic: (plan.topic || '').slice(0, 300),
+      title: (plan.title || '').slice(0, 300),
+      dateStr: (plan.dateRange || '').slice(0, 160),
+      rows: sanitizeRowsForFirestore(plan.rows),
+      updatedAt: serverTimestamp(),
+    };
+    if (snap.exists()) {
+      await updateDoc(ref, baseData);
+    } else {
+      await setDoc(ref, {
+        ...baseData,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await logUserActivity(user, 'save_week', { subject: resolvedSubject, week: plan.week });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadSavedPlansFromCloud(
+  user: User
+): Promise<Array<MasterPlanItem & { cloudId: string }>> {
+  if (!user.uid) return [];
+  const path = `users/${user.uid}/savedPlans`;
+  try {
+    const q = query(
+      collection(db, 'users', user.uid, 'savedPlans'),
+      where('ownerId', '==', user.uid),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        cloudId: d.id,
+        id: d.id,
+        subject: data.subject,
+        grade: data.grade,
+        week: data.week,
+        lessonNum: data.lessonNum,
+        topic: data.topic,
+        title: data.title,
+        dateRange: data.dateStr || '',
+        rows: Array.isArray(data.rows) ? data.rows : [],
+      } as MasterPlanItem & { cloudId: string };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAdminDashboardData(): Promise<{
+  users: UserProfileRecord[];
+  logs: ActivityLogRecord[];
+}> {
+  const user = auth.currentUser;
+  if (!user || !isUserAdmin(user)) {
+    return { users: [], logs: [] };
+  }
+  try {
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
+    const users = usersSnap.docs.map((d) => d.data() as UserProfileRecord);
+
+    const logsSnap = await getDocs(
+      query(collection(db, 'activityLogs'), orderBy('createdAt', 'desc'), limit(500))
+    );
+    const logs = logsSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<ActivityLogRecord, 'id'>),
+    }));
+
+    return { users, logs };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'users|activityLogs');
+  }
+}
+
+export async function updateAdminUserFlags(
+  targetUid: string,
+  patch: Partial<Pick<UserProfileRecord, 'thankYouSent' | 'thankYouSentAt' | 'hasReplied' | 'weeklyLimit' | 'schoolName'>>
+): Promise<void> {
+  const path = `users/${targetUid}`;
+  try {
+    await updateDoc(doc(db, 'users', targetUid), {
+      ...patch,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}

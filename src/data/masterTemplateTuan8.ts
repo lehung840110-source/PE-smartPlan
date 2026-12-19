@@ -1,8 +1,9 @@
-import { LessonRow } from '../types/gdtc';
+import { LessonRow, PrimaryGrade, SubjectId } from '../types/gdtc';
 
 export interface MasterPlanItem {
   id: string;
-  grade: 1 | 3 | 5;
+  subject?: SubjectId;
+  grade: PrimaryGrade;
   week: number;
   lessonNum: number;
   topic: string;

@@ -1,23 +1,46 @@
+export type SubjectId = 'am_nhac' | 'my_thuat' | 'lich_su' | 'tnxh' | 'dao_duc';
+export type PrimaryGrade = 1 | 2 | 3 | 4 | 5;
+
 export interface DiagramAttachment {
   id: string;
   url: string;
   title: string;
 }
 
+export type LessonColumnPreset = '2_col' | '3_col' | '4_col';
+
+export interface LessonTableConfig {
+  preset: LessonColumnPreset;
+  showContentCol: boolean;   // Hiển thị cột Nội dung riêng (false = gộp ngang tiêu đề hoạt động ở mẫu 2 cột)
+  showDurationCol: boolean;  // Hiển thị cột Thời lượng riêng (false = ghi thời lượng ngay trong tiêu đề hoạt động)
+  showDiagramInHs: boolean;  // Hiển thị Sơ đồ tổ chức ở cột HS (false mặc định theo mẫu 2 cột)
+  showSgkImageInGv: boolean; // Hiển thị Hình ảnh SGK trực tiếp trong cột GV / Nội dung (true mặc định)
+}
+
+export const DEFAULT_LESSON_TABLE_CONFIG: LessonTableConfig = {
+  preset: '2_col',
+  showContentCol: false,
+  showDurationCol: false,
+  showDiagramInHs: false,
+  showSgkImageInGv: true,
+};
+
 export interface LessonRow {
   content: string;
-  lvd: string; // Lượng vận động (ví dụ: 5-7', 2-3 lần)
+  objective?: string; // Mục tiêu hoạt động (hiển thị ngay dưới tên hoạt động ở mẫu 2 cột)
+  lvd: string; // Thời lượng / Lượng vận động (ví dụ: 5 phút)
   gv: string;  // Hoạt động của GV
   hs: string;  // Hoạt động của HS
   contentImgUrl?: string;
   contentImgTitle?: string;
   hsImgUrl?: string;
   hsImgTitle?: string;
-  hsImages?: DiagramAttachment[]; // Cho phép gắn nhiều sơ đồ trong cùng 1 dòng hoạt động (đồng loạt, tổ nhóm, cặp đôi, cá nhân...)
+  hsImages?: DiagramAttachment[]; // Cho phép gắn nhiều sơ đồ khi bật tùy chọn Sơ đồ
 }
 
 export interface ExtractedLessonData {
   id: string;
+  subject?: SubjectId;
   grade: number;
   lessonNum: number;
   week: number;
@@ -28,25 +51,29 @@ export interface ExtractedLessonData {
 
 export interface ScenarioItem {
   id: string;
+  subject?: SubjectId;
   title: string;
   category: 'Động tác mới' | 'Luyện tập' | 'Trò chơi' | 'Mở đầu' | 'Tích hợp' | 'Hồi tĩnh' | 'Vận dụng';
   grade: string; // "1", "2", "3", "4", "5", "Chung"
-  content?: string; // Cột 1: Nội dung chi tiết từng tuần
-  lvd: string;     // Cột 2: Lượng vận động
+  content?: string; // Cột 1: Nội dung chi tiết
+  lvd: string;     // Cột 2: Thời lượng / LVĐ
   gv: string;      // Cột 3: Hoạt động của GV
   hs: string;      // Cột 4: Hoạt động của HS
 }
 
 export interface WeeklyMasterScheduleRow {
-  id: string;
-  dayOfWeek: string;        // e.g. "Thứ 2 – Sáng", "Thứ 2 – Chiều"
+  id?: string;
+  subject?: SubjectId;
+  dayOfWeek: string;        // e.g. "Thứ 2"
+  session?: string;         // "Sáng" | "Chiều"
   period: number;           // Tiết trong buổi: 1, 2, 3, 4
-  className: string;        // Lớp: "1A4", "1A5", "3A1", "5A1", "5A2"
-  grade: 1 | 3 | 5;         // Khối lớp: 1, 3, hoặc 5
-  lessonTitle: string;      // Bài học: Bài 2: Động tác chân...
-  ppct: number;             // Tiết PPCT: 17, 18
+  className?: string;       // Lớp: "1A4", "3A1", "5A1"
+  classRoom?: string;       // Alias lớp học
+  grade: PrimaryGrade;      // Khối lớp: 1, 2, 3, 4, 5
+  lessonTitle: string;      // Bài học
+  ppct: number;             // Tiết PPCT
   integrationNotes: string; // ND Tích hợp / Điều chỉnh
-  equipment: string;        // ĐDDH: SGK, Tranh ảnh, video, dụng cụ TL
+  equipment: string;        // ĐDDH
 }
 
 export type ImageCategory = 'dong_tac' | 'tap_luyen' | 'tro_choi' | 'van_dung' | 'khoi_dong' | 'tro_choi_khoi_dong';
@@ -54,8 +81,9 @@ export type SubFolderType = 'kyThuat' | 'luyenTap' | 'vanDung' | 'khoiDong' | 't
 
 export interface SgkImageItem {
   id: string;
+  subject?: SubjectId;
   title: string;
-  grade: string; // "1", "3", "5"
+  grade: string; // "1", "2", "3", "4", "5"
   topicId?: string;
   topicTitle?: string;
   lessonId?: string;
@@ -80,7 +108,8 @@ export interface SchoolSettings {
 
 export interface PpctItem {
   id: string;
-  grade: 1 | 3 | 5;
+  subject?: SubjectId;
+  grade: PrimaryGrade;
   week: number;
   period: number; // 1 to 70
   topic: string;
@@ -90,7 +119,7 @@ export interface PpctItem {
 }
 
 export interface PpctAuditResult {
-  grade: 1 | 3 | 5;
+  grade: PrimaryGrade;
   week: number;
   period: number;
   scheduledTitle: string;

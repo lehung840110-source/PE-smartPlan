@@ -774,7 +774,7 @@ export function exportWordDocument(elementId: string, filename = 'Giao_An_GDTC.d
           xmlns='http://www.w3.org/TR/REC-html40'>
     <head>
       <meta charset='utf-8'>
-      <title>Giáo án GDTC</title>
+      <title>Kế hoạch bài dạy - Smart Plan 2.0</title>
       <!--[if gte mso 9]>
       <xml>
         <w:WordDocument>
@@ -790,14 +790,15 @@ export function exportWordDocument(elementId: string, filename = 'Giao_An_GDTC.d
           margin: 56.7pt 42.5pt 56.7pt 70.8pt;
         }
         div.WordSection1 { page: WordSection1; }
-        body { font-family: 'Times New Roman', serif; font-size: 12pt; line-height: 1.25; }
-        table { border-collapse: collapse; width: 100%; margin-top: 8pt; }
-        th, td { border: 1px solid #000; padding: 5pt; vertical-align: top; }
-        th { background-color: #f2f2f2; font-weight: bold; text-align: center; }
+        body { font-family: 'Times New Roman', serif; font-size: 13pt; line-height: 1.3; color: #000000; }
+        table { border-collapse: collapse; width: 100%; margin-top: 6pt; }
+        th, td { border: 1px solid #000; padding: 5pt 6pt; vertical-align: top; }
+        th { background-color: #f8fafc; font-weight: bold; text-align: center; }
         .text-center { text-align: center; }
         .font-bold { font-weight: bold; }
         .uppercase { text-transform: uppercase; }
-        img { max-width: 140px; max-height: 95px; object-fit: contain; display: block; margin: 4pt auto; }
+        .italic { font-style: italic; }
+        img { max-width: 240px; max-height: 150px; object-fit: contain; display: block; margin: 4pt auto; }
       </style>
     </head>
     <body>

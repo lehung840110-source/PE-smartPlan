@@ -1,0 +1,163 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated teacher or admin profile with real device, login, creation, export, quota, and thank-you email tracking.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["admin", "teacher"] },
+        "schoolName": { "type": "string", "maxLength": 160 },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tablet"] },
+        "lastDeviceLabel": { "type": "string", "maxLength": 160 },
+        "loginCount": { "type": "number" },
+        "createdPlansCount": { "type": "number" },
+        "exportedCount": { "type": "number" },
+        "weeklyLimit": { "type": "number" },
+        "weeksUsed": { "type": "number" },
+        "currentTab": { "type": "string", "maxLength": 80 },
+        "activeDomain": { "type": "string", "maxLength": 160 },
+        "thankYouSent": { "type": "boolean" },
+        "thankYouSentAt": { "type": "string", "maxLength": 64 },
+        "hasReplied": { "type": "boolean" },
+        "isOnline": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "deviceType",
+        "loginCount",
+        "createdPlansCount",
+        "exportedCount",
+        "weeklyLimit",
+        "weeksUsed",
+        "thankYouSent",
+        "hasReplied",
+        "isOnline",
+        "createdAt",
+        "lastLoginAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceState": {
+      "title": "WorkspaceState",
+      "description": "Synced active week, subject, season theme, school settings, flexible UI visibility config, and Google Drive backup metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "currentWeek": { "type": "number" },
+        "activeSubject": { "type": "string", "enum": ["am_nhac", "my_thuat", "lich_su", "tnxh", "dao_duc"] },
+        "seasonTheme": { "type": "string", "enum": ["xuan", "ha", "thu", "dong"] },
+        "schoolSettings": { "type": "object" },
+        "tableConfig": { "type": "object" },
+        "uiVisibility": { "type": "object" },
+        "lastDriveBackupAt": { "type": "string", "maxLength": 64 },
+        "lastDriveFileName": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "currentWeek",
+        "activeSubject",
+        "seasonTheme",
+        "updatedAt"
+      ]
+    },
+    "SavedLessonPlan": {
+      "title": "SavedLessonPlan",
+      "description": "Cloud-synced lesson plan snapshot for a specific subject, grade, and week.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "enum": ["am_nhac", "my_thuat", "lich_su", "tnxh", "dao_duc"] },
+        "grade": { "type": "number" },
+        "week": { "type": "number" },
+        "lessonNum": { "type": "number" },
+        "topic": { "type": "string", "maxLength": 300 },
+        "title": { "type": "string", "maxLength": 300 },
+        "dateStr": { "type": "string", "maxLength": 160 },
+        "rows": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "subject",
+        "grade",
+        "week",
+        "lessonNum",
+        "topic",
+        "title",
+        "rows",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Append-only login, plan generation, export, and Drive sync event log for 7-day analytics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "eventType": { "type": "string", "enum": ["login", "create_plan", "export_plan", "drive_sync", "save_week"] },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tablet"] },
+        "dateKey": { "type": "string", "maxLength": 16 },
+        "subject": { "type": "string", "maxLength": 40 },
+        "week": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "eventType",
+        "deviceType",
+        "dateKey",
+        "createdAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin allowlist document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile and usage statistics."
+    },
+    "/users/{uid}/workspace/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceState" },
+      "description": "User workspace preferences, active week, UI visibility, and Drive sync metadata."
+    },
+    "/users/{uid}/savedPlans/{planId}": {
+      "schema": { "$ref": "#/entities/SavedLessonPlan" },
+      "description": "User saved weekly lesson plans synced across devices."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Append-only telemetry of real logins, creations, exports, and sync actions."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin role documents."
+    }
+  }
+}

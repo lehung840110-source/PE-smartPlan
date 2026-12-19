@@ -17,234 +17,496 @@ app.use(express.json({ limit: '25mb' }));
 // Initialize Gemini SDK if key exists
 const apiKey = process.env.GEMINI_API_KEY;
 let aiClient: GoogleGenAI | null = null;
+let mediaBetaAi: GoogleGenAI | null = null;
 if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
-  aiClient = new GoogleGenAI({ apiKey });
+  aiClient = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+  mediaBetaAi = new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      timeout: 300_000,
+      headers: { 'User-Agent': 'aistudio-build' },
+    },
+  });
 }
 
-// API: Sinh kế hoạch bài dạy GDTC thông minh bằng Gemini AI
+interface ServerSubjectMeta {
+  name: string;
+  shortName: string;
+  col2Label: string;
+  defaultTopic: string;
+  visionFocus: string;
+  fallbackRows: (title: string, focus: string) => Array<{ content: string; lvd: string; gv: string; hs: string }>;
+  fallbackVision: (lessonTitle?: string) => {
+    name: string;
+    category: 'dong_tac' | 'tap_luyen' | 'tro_choi';
+    targetColumn: 'content' | 'hs';
+    lvd: string;
+    caption: string;
+    technicalCues: string[];
+    commonErrors: string[];
+    gvScript: string;
+    hsScript: string;
+  };
+}
+
+const SERVER_SUBJECT_META: Record<string, ServerSubjectMeta> = {
+  am_nhac: {
+    name: 'Âm nhạc',
+    shortName: 'Âm nhạc',
+    col2Label: 'Thời lượng / Nhịp độ',
+    defaultTopic: 'CHỦ ĐỀ 3: MÁI TRƯỜNG THÂN YÊU',
+    visionFocus: 'nhận diện bản nhạc, ký hiệu trường độ/cao độ, nhạc cụ gõ, động tác vận động theo nhịp hoặc trò chơi âm nhạc',
+    fallbackRows: (title, focus) => [
+      {
+        content: `1. HOẠT ĐỘNG MỞ ĐẦU (KHỞI ĐỘNG)\n- Nghe trích đoạn giai điệu vui tươi, vận động cơ thể theo nhịp\n- Khởi động giọng hát theo mẫu âm ngắn, giới thiệu bài mới`,
+        lvd: "5'",
+        gv: `- Mở nhạc đệm nhẹ nhàng, hướng dẫn HS vỗ tay kết hợp dậm chân theo phách.\n- Cho HS luyện thanh khởi động giọng với mẫu âm "La - Mi - Son".\n- Kết nối cảm xúc, giới thiệu bài học: ${title}.`,
+        hs: `- Lắng nghe nhạc đệm và vận động cơ thể vui tươi tại chỗ.\n- Ngồi thẳng lưng, mở khẩu hình tròn khi luyện thanh khởi động giọng.\n- Nêu cảm nhận ban đầu về giai điệu.`
+      },
+      {
+        content: `2. HÌNH THÀNH KIẾN THỨC MỚI\n- ${focus || title}\n- Đọc lời ca theo tiết tấu, học hát từng câu theo lối móc xích`,
+        lvd: "12'",
+        gv: `- Hát mẫu kết hợp đàn phím điện tử, thể hiện sắc thái vui tươi, trong sáng.\n- Hướng dẫn HS đọc lời ca theo tiết tấu, chú ý các chỗ luyến, ngân nghỉ.\n- Dạy hát từng câu ngắn theo lối móc xích, sửa phát âm rõ chữ và lấy hơi đúng chỗ.`,
+        hs: `- Lắng nghe GV hát mẫu, theo dõi bản nhạc trong SGK.\n- Đọc đồng thanh lời ca theo nhịp gõ thanh phách của GV.\n- Hát từng câu nối tiếp nhau, chú ý lấy hơi đúng nhịp.`
+      },
+      {
+        content: `3. HOẠT ĐỘNG LUYỆN TẬP & THỰC HÀNH\n- Hát kết hợp gõ đệm bằng thanh phách / song loan / bộ gõ cơ thể\n- Luyện tập theo nhóm đôi, dãy bàn và trình diễn trước lớp`,
+        lvd: "12'",
+        gv: `- Làm mẫu cách gõ đệm theo phách và theo nhịp bằng thanh phách hoặc vỗ tay.\n- Chia nhóm 4-6 HS luyện tập hát đối đáp, hát nối tiếp kết hợp vận động phụ họa.\n- Quan sát, hỗ trợ nhóm còn lúng túng về cao độ hoặc nhịp điệu.`,
+        hs: `- Cầm nhạc cụ gõ đúng tư thế, gõ đều theo phách mạnh - nhẹ.\n- Thảo luận nhóm phân vai hát đối đáp và tự sáng tạo động tác minh họa.\n- Đại diện các nhóm lên biểu diễn trước lớp, các nhóm khác lắng nghe nhận xét.`
+      },
+      {
+        content: `4. HOẠT ĐỘNG VẬN DỤNG & TRẢI NGHIỆM\n- Trò chơi âm nhạc củng cố giai điệu\n- Chia sẻ cảm nhận, dặn dò luyện hát cho người thân nghe`,
+        lvd: "6'",
+        gv: `- Tổ chức trò chơi "Nghe tiết tấu đoán câu hát" tạo không khí sôi nổi.\n- Nhận xét tinh thần học tập, tuyên dương nhóm biểu diễn tự tin, đúng nhịp.\n- Dặn dò HS ôn bài hát và hát tặng ông bà, cha mẹ ở nhà.`,
+        hs: `- Hào hứng tham gia trò chơi âm nhạc cùng cả lớp.\n- Nêu điều em thích nhất trong tiết học hôm nay.\n- Ghi nhớ nhiệm vụ thực hành tại nhà.`
+      }
+    ],
+    fallbackVision: (lessonTitle) => ({
+      name: lessonTitle || 'Bản nhạc & nhạc cụ gõ đệm SGK Âm nhạc',
+      category: 'dong_tac',
+      targetColumn: 'content',
+      lvd: "10 - 12'",
+      caption: 'Hình ảnh SGK minh họa giai điệu, tiết tấu và cách sử dụng nhạc cụ gõ đệm đúng phách.',
+      technicalCues: [
+        'Tư thế ngồi/đứng hát thẳng lưng, thả lỏng vai và lấy hơi đều',
+        'Gõ thanh phách hoặc vỗ tay chính xác vào phách mạnh và phách nhẹ',
+        'Thể hiện sắc thái vui tươi, phát âm tròn vành rõ chữ'
+      ],
+      commonErrors: [
+        'Hát gào to, lấy hơi giữa từ làm đứt mạch câu hát',
+        'Gõ đệm chạy nhịp nhanh hơn so với tốc độ nhạc đệm'
+      ],
+      gvScript: '- GV đàn giai điệu và hát mẫu chuẩn xác từng câu.\n- Hướng dẫn HS quan sát hình ảnh SGK để nhận biết phách mạnh - phách nhẹ.\n- Điều khiển cả lớp hát kết hợp gõ đệm nhịp nhàng.',
+      hsScript: '- Quan sát bản nhạc/hình nhạc cụ trong SGK.\n- Tập hát theo lối móc xích và thực hành gõ đệm theo nhóm.'
+    })
+  },
+  my_thuat: {
+    name: 'Mỹ thuật',
+    shortName: 'Mỹ thuật',
+    col2Label: 'Thời lượng / Học liệu',
+    defaultTopic: 'CHỦ ĐỀ 3: SẮC MÀU THIÊN NHIÊN',
+    visionFocus: 'nhận diện bố cục tranh, hình mảng chính - phụ, hòa sắc nóng - lạnh, kỹ thuật tạo hình (vẽ, xé dán, nặn) trong tranh SGK',
+    fallbackRows: (title, focus) => [
+      {
+        content: `1. HOẠT ĐỘNG KHỞI ĐỘNG & QUAN SÁT\n- Quan sát hình ảnh thiên nhiên, sản phẩm mỹ thuật trực quan\n- Nhận biết hình dáng, đường nét và sắc độ màu sắc`,
+        lvd: "6'",
+        gv: `- Trình chiếu tranh mẫu và hình ảnh SGK, đặt câu hỏi gợi mở về hình dáng, màu sắc.\n- Dẫn dắt HS nhận ra nét đẹp trong cuộc sống và giới thiệu bài học: ${title}.`,
+        hs: `- Quan sát tranh mẫu, hào hứng trả lời câu hỏi về hình ảnh chính - phụ.\n- Kiểm tra đồ dùng học tập: giấy vẽ, bút chì, sáp màu, kéo, hồ dán.`
+      },
+      {
+        content: `2. KIẾN TẠO KIẾN THỨC - KỸ NĂNG\n- ${focus || title}\n- Hướng dẫn quy trình 3 bước: Phác hình chính - Vẽ thêm chi tiết - Tô màu hài hòa`,
+        lvd: "8'",
+        gv: `- Thị phạm trực quan trên bảng 3 bước sắp xếp bố cục cân đối trên khổ giấy.\n- Lưu ý cách kết hợp màu đậm - màu nhạt, màu nóng - màu lạnh để làm nổi bật trọng tâm.\n- Nhắc HS không vẽ hình quá nhỏ hoặc lệch hẳn sang một góc giấy.`,
+        hs: `- Tập trung theo dõi thao tác thị phạm của GV.\n- Nêu lại các bước thực hiện và trao đổi ý tưởng sáng tạo với bạn bên cạnh.`
+      },
+      {
+        content: `3. LUYỆN TẬP & SÁNG TẠO SẢN PHẨM\n- HS thực hành tạo sản phẩm cá nhân hoặc nhóm theo chủ đề\n- GV hướng dẫn cá thể hóa, khích lệ ý tưởng độc đáo`,
+        lvd: "15'",
+        gv: `- Giao nhiệm vụ thực hành sáng tạo sản phẩm mỹ thuật theo ý thích.\n- Đi từng bàn quan sát, gợi ý điều chỉnh bố cục và phối màu cho những em còn lúng túng.\n- Khích lệ HS thêm chi tiết sinh động gắn với trải nghiệm thực tế.`,
+        hs: `- Phác nét chì nhẹ tay hình ảnh chính ở giữa trang giấy, vẽ thêm cảnh nền phù hợp.\n- Tô màu đều tay, rõ độ đậm nhạt, giữ vệ sinh góc học tập gọn gàng.`
+      },
+      {
+        content: `4. PHÂN TÍCH - ĐÁNH GIÁ & VẬN DỤNG\n- Trưng bày sản phẩm tại góc triển lãm lớp học\n- Tự giới thiệu bài vẽ, nhận xét tích cực và dặn dò`,
+        lvd: "6'",
+        gv: `- Tổ chức trưng bày sản phẩm của các nhóm lên bảng.\n- Gợi ý HS chia sẻ về ý tưởng, màu sắc em yêu thích nhất ở bài của mình và của bạn.\n- Nhận xét khích lệ, tuyên dương các tác phẩm giàu cảm xúc và hướng dẫn thu dọn học liệu.`,
+        hs: `- Trưng bày sản phẩm, tự tin giới thiệu câu chuyện trong bức tranh của mình.\n- Lắng nghe, góp ý lịch sự cho bạn và thu dọn đồ dùng sạch sẽ.`
+      }
+    ],
+    fallbackVision: (lessonTitle) => ({
+      name: lessonTitle || 'Bố cục & sắc màu minh họa SGK Mỹ thuật',
+      category: 'dong_tac',
+      targetColumn: 'content',
+      lvd: "8 - 10'",
+      caption: 'Tranh minh họa SGK thể hiện bố cục cân đối, hình mảng rõ ràng và hòa sắc hài hòa.',
+      technicalCues: [
+        'Sắp xếp hình ảnh chính ở vị trí trung tâm, tỉ lệ cân đối với khổ giấy',
+        'Kết hợp hài hòa giữa gam màu nóng và gam màu lạnh tạo điểm nhấn',
+        'Vẽ thêm chi tiết phụ và nền để bức tranh có chiều sâu sinh động'
+      ],
+      commonErrors: [
+        'Vẽ hình quá nhỏ lọt thỏm giữa trang giấy hoặc sát mép giấy',
+        'Tô màu đều nhạt thiếu tương phản đậm - nhạt giữa nhân vật và nền'
+      ],
+      gvScript: '- GV hướng dẫn HS quan sát tranh SGK, phân tích hình chính, hình phụ và mảng màu.\n- Thị phạm nhanh các bước phác hình và phối màu nổi bật.\n- Gợi mở ý tưởng sáng tạo riêng cho từng học sinh.',
+      hsScript: '- Quan sát tranh mẫu, nêu nhận xét về đường nét và màu sắc.\n- Thực hành phác thảo bố cục và hoàn thiện sản phẩm cá nhân.'
+    })
+  },
+  lich_su: {
+    name: 'Lịch sử và Địa lí',
+    shortName: 'Lịch sử & Địa lí',
+    col2Label: 'Thời lượng / Phương pháp',
+    defaultTopic: 'CHỦ ĐỀ: ĐẤT NƯỚC VÀ CON NGƯỜI VIỆT NAM',
+    visionFocus: 'nhận diện lược đồ, bản đồ địa lí, di tích lịch sử, hiện vật văn hóa hoặc sự kiện lịch sử trong SGK Lịch sử và Địa lí tiểu học',
+    fallbackRows: (title, focus) => [
+      {
+        content: `1. HOẠT ĐỘNG KHỞI ĐỘNG\n- Quan sát hình ảnh di tích / bản đồ Việt Nam, trả lời câu hỏi gợi mở\n- Kết nối kiến thức đã biết với bài học mới`,
+        lvd: "5'",
+        gv: `- Chiếu hình ảnh trực quan liên quan đến địa danh/sự kiện lịch sử, nêu câu hỏi khám phá.\n- Dẫn dắt từ hiểu biết thực tế của HS vào bài học mới: ${title}.`,
+        hs: `- Quan sát tranh ảnh trên màn hình, chia sẻ hiểu biết cá nhân.\n- Ghi tên bài học và xác định nhiệm vụ khám phá trong tiết học.`
+      },
+      {
+        content: `2. HOẠT ĐỘNG KHÁM PHÁ KIẾN THỨC\n- ${focus || title}\n- Khai thác lược đồ, kênh chữ và hình ảnh tư liệu SGK theo nhóm`,
+        lvd: "14'",
+        gv: `- Giao phiếu học tập cho các nhóm đọc thông tin SGK và chỉ vị trí trên lược đồ/bản đồ.\n- Hướng dẫn HS xác định mốc thời gian, nhân vật/địa điểm tiêu biểu và ý nghĩa lịch sử - địa lí.\n- Mời đại diện nhóm trình bày, chốt kiến thức trọng tâm ngắn gọn, chính xác.`,
+        hs: `- Thảo luận nhóm 4, đọc kỹ tư liệu SGK và quan sát lược đồ để hoàn thành phiếu học tập.\n- Đại diện nhóm lên chỉ bản đồ và trình bày kết quả trước lớp.\n- Các nhóm khác lắng nghe, đặt câu hỏi và bổ sung.`
+      },
+      {
+        content: `3. HOẠT ĐỘNG LUYỆN TẬP\n- Hoàn thành sơ đồ tư duy / trục thời gian hoặc bảng so sánh\n- Trò chơi "Hướng dẫn viên nhí" củng cố kiến thức trọng tâm`,
+        lvd: "10'",
+        gv: `- Hướng dẫn HS tóm tắt nội dung cốt lõi bằng sơ đồ tư duy hoặc bảng hệ thống.\n- Tổ chức trò chơi hỏi - đáp nhanh về địa danh, sự kiện vừa tìm hiểu.\n- Nhận xét, khắc sâu kiến thức chuẩn xác.`,
+        hs: `- Hoàn thiện sơ đồ tóm tắt vào vở hoặc phiếu nhóm.\n- Tham gia đóng vai "Hướng dẫn viên nhí" giới thiệu ngắn gọn về di tích/vùng đất.`
+      },
+      {
+        content: `4. HOẠT ĐỘNG VẬN DỤNG\n- Liên hệ trách nhiệm giữ gìn di sản, bảo vệ môi trường và yêu quê hương\n- Sưu tầm thêm tư liệu ảnh cho tiết học tiếp theo`,
+        lvd: "6'",
+        gv: `- Đặt câu hỏi liên hệ: Em cần làm gì để thể hiện lòng biết ơn và tự hào về truyền thống quê hương?\n- Nhận xét tiết học, dặn dò HS sưu tầm tranh ảnh hoặc kể lại câu chuyện lịch sử cho gia đình.`,
+        hs: `- Chia sẻ suy nghĩ và việc làm thiết thực phù hợp lứa tuổi học sinh tiểu học.\n- Ghi nhớ nhiệm vụ sưu tầm tư liệu chuẩn bị cho bài học sau.`
+      }
+    ],
+    fallbackVision: (lessonTitle) => ({
+      name: lessonTitle || 'Tư liệu di tích / Lược đồ SGK Lịch sử & Địa lí',
+      category: 'dong_tac',
+      targetColumn: 'content',
+      lvd: "10 - 12'",
+      caption: 'Hình ảnh tư liệu lịch sử - địa lí trực quan giúp HS xác định địa danh, sự kiện và giá trị văn hóa.',
+      technicalCues: [
+        'Đọc kỹ chú giải, phương hướng và ký hiệu trên lược đồ hoặc chú thích ảnh',
+        'Gắn kết hình ảnh tư liệu với mốc thời gian, địa điểm và nhân vật tiêu biểu',
+        'Khai thác câu hỏi "Ở đâu? Khi nào? Ý nghĩa gì?" khi thảo luận nhóm'
+      ],
+      commonErrors: [
+        'Chỉ mô tả bề ngoài hình ảnh mà chưa liên hệ được với sự kiện/vùng địa lí',
+        'Nhầm lẫn phương hướng Bắc - Nam - Đông - Tây trên lược đồ'
+      ],
+      gvScript: '- GV hướng dẫn HS quan sát kỹ bức ảnh/lược đồ SGK.\n- Đặt hệ thống câu hỏi dẫn dắt theo trình tự từ trực quan đến ý nghĩa lịch sử - địa lí.\n- Mời HS lên chỉ trực tiếp trên bản đồ và chốt ý chính.',
+      hsScript: '- Quan sát tư liệu SGK, trao đổi nhóm để trả lời câu hỏi trong phiếu học tập.\n- Trình bày ngắn gọn nội dung khám phá được trước lớp.'
+    })
+  },
+  tnxh: {
+    name: 'Tự nhiên và Xã hội',
+    shortName: 'TN & XH',
+    col2Label: 'Thời lượng / Tổ chức',
+    defaultTopic: 'CHỦ ĐỀ: GIA ĐÌNH, TRƯỜNG HỌC VÀ THIÊN NHIÊN',
+    visionFocus: 'nhận diện hiện tượng tự nhiên, thực vật, động vật, cơ quan cơ thể người hoặc tình huống sinh hoạt gia đình - trường học trong SGK Tự nhiên và Xã hội',
+    fallbackRows: (title, focus) => [
+      {
+        content: `1. HOẠT ĐỘNG KHỞI ĐỘNG\n- Hát bài hát ngắn hoặc quan sát vật thật / tranh ảnh gần gũi\n- Khơi gợi tò mò khám phá thế giới xung quanh`,
+        lvd: "5'",
+        gv: `- Tổ chức trò chơi khởi động "Đố bạn đây là gì?" gắn với sự vật quen thuộc hằng ngày.\n- Lắng nghe câu trả lời tự nhiên của HS và dẫn vào bài mới: ${title}.`,
+        hs: `- Quan sát tranh/vật thật, tích cực giơ tay phát biểu chia sẻ trải nghiệm cá nhân.\n- Hào hứng bước vào các hoạt động khám phá.`
+      },
+      {
+        content: `2. HOẠT ĐỘNG KHÁM PHÁ\n- ${focus || title}\n- Quan sát tranh SGK, phân loại đặc điểm và thảo luận nhóm đôi`,
+        lvd: "12'",
+        gv: `- Yêu cầu HS quan sát hệ thống tranh SGK theo cặp đôi và trả lời câu hỏi gợi mở.\n- Hướng dẫn HS nhận biết đặc điểm nổi bật, lợi ích hoặc cách ứng xử an toàn.\n- Gọi 2-3 cặp chia sẻ, nhận xét và chuẩn hóa kiến thức ngắn gọn, dễ nhớ.`,
+        hs: `- Làm việc cặp đôi: chỉ tay vào tranh SGK, trao đổi và nêu nhận xét.\n- Đại diện trình bày trước lớp, lắng nghe bổ sung từ các bạn khác.`
+      },
+      {
+        content: `3. HOẠT ĐỘNG THỰC HÀNH & XỬ LÍ TÌNH HUỐNG\n- Thực hành phân loại thẻ hình / đóng vai xử lí tình huống thực tế\n- Rèn luyện thói quen quan sát và kỹ năng tự phục vụ, bảo vệ môi trường`,
+        lvd: "12'",
+        gv: `- Phát thẻ hình hoặc nêu 2 tình huống thực tế gần gũi để các nhóm thảo luận cách xử lí.\n- Quan sát, gợi mở giúp HS tự tin đóng vai và giải thích lý do lựa chọn.\n- Khen ngợi những cách xử lí thông minh, an toàn và lễ phép.`,
+        hs: `- Thảo luận nhóm 4 để sắp xếp thẻ hình đúng nhóm hoặc phân vai xử lí tình huống.\n- Lên bảng trình diễn tình huống ngắn gọn, tự nhiên.\n- Cả lớp cổ vũ và bình chọn cách làm hay nhất.`
+      },
+      {
+        content: `4. HOẠT ĐỘNG VẬN DỤNG\n- Liên hệ thực hiện hành động tốt ở nhà và ở trường\n- Tổng kết bài học và dặn dò quan sát thực tế`,
+        lvd: "6'",
+        gv: `- Gợi ý HS lập cam kết thực hiện 1 việc làm cụ thể tại gia đình/lớp học sau tiết học.\n- Nhận xét tinh thần tham gia tích cực của cả lớp và dặn dò chuẩn bị bài sau.`,
+        hs: `- Nêu việc làm cụ thể em sẽ thực hiện cùng gia đình hôm nay.\n- Ghi nhớ bài học và chuẩn bị đồ dùng cho tiết sau.`
+      }
+    ],
+    fallbackVision: (lessonTitle) => ({
+      name: lessonTitle || 'Tranh quan sát SGK Tự nhiên và Xã hội',
+      category: 'dong_tac',
+      targetColumn: 'content',
+      lvd: "10 - 12'",
+      caption: 'Tranh minh họa SGK trực quan giúp HS quan sát đặc điểm sự vật, hiện tượng và liên hệ thực tế.',
+      technicalCues: [
+        'Hướng dẫn HS quan sát theo trình tự từ bao quát đến chi tiết quan trọng',
+        'Sử dụng câu hỏi gợi mở "Em thấy gì? Điều đó có ích lợi gì?" phù hợp lớp 1-3',
+        'Kết nối kiến thức quan sát được với kỹ năng giữ gìn sức khỏe và môi trường'
+      ],
+      commonErrors: [
+        'HS kể lan man ngoài trọng tâm hình ảnh minh họa',
+        'Chưa phân biệt rõ các bộ phận hoặc hành động nên làm / không nên làm'
+      ],
+      gvScript: '- GV chiếu tranh SGK, đặt câu hỏi ngắn gọn cho HS thảo luận cặp đôi.\n- Khuyến khích HS chỉ trực tiếp vào hình và diễn đạt bằng lời của mình.\n- Chốt kiến thức cốt lõi ngắn gọn.',
+      hsScript: '- Quan sát tranh theo cặp đôi, nêu đặc điểm nhận biết và trả lời câu hỏi.\n- Liên hệ với sự vật, tình huống thực tế xung quanh em.'
+    })
+  },
+  dao_duc: {
+    name: 'Đạo đức',
+    shortName: 'Đạo đức',
+    col2Label: 'Thời lượng / Hình thức',
+    defaultTopic: 'CHỦ ĐỀ: YÊU THƯƠNG, CHIA SẺ VÀ TRÁCH NHIỆM',
+    visionFocus: 'nhận diện tình huống ứng xử đạo đức, biểu cảm nhân vật, hành vi đúng - chưa đúng và bài học giá trị sống trong tranh SGK Đạo đức',
+    fallbackRows: (title, focus) => [
+      {
+        content: `1. HOẠT ĐỘNG KHỞI ĐỘNG\n- Kể chuyện ngắn hoặc xem tranh tình huống mở đầu\n- Chia sẻ cảm xúc ban đầu, giới thiệu chuẩn mực hành vi`,
+        lvd: "5'",
+        gv: `- Cho HS nghe một câu chuyện ngắn hoặc xem tranh mở đầu gần gũi với lứa tuổi.\n- Hỏi HS về cảm nhận đối với nhân vật và dẫn dắt vào bài học: ${title}.`,
+        hs: `- Lắng nghe câu chuyện, bày tỏ cảm xúc chân thật về hành động của nhân vật.\n- Sẵn sàng tìm hiểu các tình huống trong bài học.`
+      },
+      {
+        content: `2. HOẠT ĐỘNG KHÁM PHÁ\n- ${focus || title}\n- Quan sát tranh SGK, phân biệt hành vi nên làm và chưa nên làm`,
+        lvd: "12'",
+        gv: `- Yêu cầu các nhóm quan sát bộ tranh SGK, nêu nội dung từng tranh và nhận xét việc làm của các bạn nhỏ.\n- Đặt câu hỏi: "Vì sao chúng ta cần làm như vậy?" để HS tự rút ra ý nghĩa của chuẩn mực đạo đức.\n- Chốt lại thông điệp cốt lõi bằng lời ngắn gọn, ấm áp.`,
+        hs: `- Quan sát tranh theo nhóm đôi, mô tả hành động và biểu cảm của các nhân vật.\n- Sử dụng thẻ mặt cười / mặt buồn (hoặc giơ tay) bày tỏ thái độ đồng tình hay không đồng tình.\n- Nêu bài học đạo đức rút ra cho bản thân.`
+      },
+      {
+        content: `3. HOẠT ĐỘNG LUYỆN TẬP & XỬ LÍ TÌNH HUỐNG\n- Thảo luận nhóm xử lí tình huống đạo đức thực tế\n- Đóng vai thể hiện lời nói, cử chỉ lịch sự, chân thành`,
+        lvd: "12'",
+        gv: `- Đưa ra 2-3 tình huống thực tế ở trường, ở nhà để các nhóm lựa chọn cách ứng xử phù hợp.\n- Mời đại diện các nhóm lên đóng vai xử lí tình huống trước lớp.\n- Động viên, nhận xét sự tự nhiên, chân thành trong lời nói và hành động của HS.`,
+        hs: `- Thảo luận nhóm 4 thống nhất lời thoại và cách ứng xử văn minh.\n- Đóng vai trước lớp với thái độ tự tin, lễ phép và biết lắng nghe.\n- Cùng các bạn bình chọn cách xử lí thuyết phục nhất.`
+      },
+      {
+        content: `4. HOẠT ĐỘNG VẬN DỤNG\n- Tự liên hệ bản thân và cam kết rèn luyện hằng ngày\n- Đọc lời khuyên ghi nhớ cuối bài`,
+        lvd: "6'",
+        gv: `- Gợi ý HS chia sẻ một việc tốt em đã làm hoặc sẽ làm trong tuần này.\n- Cho cả lớp đọc đồng thanh câu ghi nhớ cuối bài, tuyên dương các em học tích cực.`,
+        hs: `- Tự liên hệ việc làm của bản thân với bạn bè, thầy cô và gia đình.\n- Đọc to lời khuyên ghi nhớ và quyết tâm thực hành mỗi ngày.`
+      }
+    ],
+    fallbackVision: (lessonTitle) => ({
+      name: lessonTitle || 'Tranh tình huống ứng xử SGK Đạo đức',
+      category: 'dong_tac',
+      targetColumn: 'content',
+      lvd: "10 - 12'",
+      caption: 'Tranh tình huống SGK giúp HS nhận diện hành vi đạo đức, đồng cảm và rèn kỹ năng ứng xử văn minh.',
+      technicalCues: [
+        'Khuyến khích HS chú ý nét mặt, cử chỉ và lời nói của từng nhân vật trong tranh',
+        'Đặt câu hỏi mở giúp HS đặt mình vào vị trí nhân vật để thấu hiểu cảm xúc',
+        'Gắn kết tình huống tranh với hành động cụ thể HS có thể làm ngay tại lớp và ở nhà'
+      ],
+      commonErrors: [
+        'Chỉ trả lời chung chung "đúng/sai" mà chưa giải thích được vì sao',
+        'Nhắc lại lý thuyết sáo rỗng thiếu liên hệ với hành vi thực tế của bản thân'
+      ],
+      gvScript: '- GV chiếu tranh tình huống SGK, mời HS kể lại diễn biến câu chuyện.\n- Đặt câu hỏi gợi mở để HS bày tỏ thái độ đồng tình hoặc góp ý cách ứng xử tốt hơn.\n- Tổ chức cho HS đóng vai thực hành ngay trên lớp.',
+      hsScript: '- Quan sát tranh, thảo luận nhóm đôi về hành động của nhân vật.\n- Chia sẻ cách xử lí của bản thân và tham gia đóng vai tự nhiên.'
+    })
+  }
+};
+
+function getSubjectMeta(subject?: string): ServerSubjectMeta {
+  if (subject && SERVER_SUBJECT_META[subject]) {
+    return SERVER_SUBJECT_META[subject];
+  }
+  return SERVER_SUBJECT_META.am_nhac;
+}
+
+function extractInteractionText(interaction: any): string {
+  const outputs = interaction?.outputs;
+  if (Array.isArray(outputs)) {
+    const textOutput = outputs.find((o: any) => o.type === 'text' && typeof o.text === 'string');
+    if (textOutput?.text) return textOutput.text;
+  }
+  if (typeof interaction?.text === 'string') return interaction.text;
+  return '';
+}
+
+function parseJsonSafe(rawText: string): any {
+  const cleaned = rawText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  return JSON.parse(cleaned);
+}
+
+// API: Sinh kế hoạch bài dạy đa môn Tiểu học chuẩn CV 2345 / GDPT 2018 bằng Gemini AI
 app.post('/api/ai/generate-plan', async (req: Request, res: Response) => {
-  const { grade, week, lessonNum, topic, title, focusMovement } = req.body;
+  const { subject, grade, week, lessonNum, topic, title, focusMovement } = req.body;
+  const meta = getSubjectMeta(subject);
+  const resolvedTitle = title || `Bài học ${meta.name} (Tiết ${lessonNum || 1})`;
+  const resolvedTopic = topic || meta.defaultTopic;
 
   if (!aiClient) {
-    // Graceful offline fallback with pedagogically sound GDPT 2018 structure
     return res.json({
       success: true,
       source: 'template',
       plan: {
-        topic: topic || 'CHỦ ĐỀ 2: BÀI THỂ DỤC',
-        title: title || `Bài: Rèn luyện kỹ năng động tác (Tiết ${lessonNum || 17})`,
-        rows: [
-          {
-            content: "1. HOẠT ĐỘNG MỞ ĐẦU\n- Nhận lớp, kiểm tra sức khỏe và trang phục\n- Khởi động chung: Xoay các khớp cổ tay, chân, vai, hông\n- Khởi động chuyên môn: Chạy bước nhỏ, nâng cao đùi tại chỗ",
-            lvd: "5 - 7'",
-            gv: "- GV nhận lớp, thăm hỏi sức khỏe học sinh.\n- Phổ biến mục tiêu, yêu cầu cần đạt của tiết học.\n- Quan sát, nhắc nhở học sinh khởi động đúng biên độ và đủ nhịp.",
-            hs: "- Cán sự tập hợp 4 hàng ngang, kiểm tra sĩ số và báo cáo GV.\n- Cả lớp thực hiện bài khởi động nhịp nhàng theo nhịp đếm.\n- Tác phong khẩn trương, hào hứng."
-          },
-          {
-            content: `2. HÌNH THÀNH KIẾN THỨC MỚI\n- Khám phá kỹ thuật: ${focusMovement || 'Động tác mới của bài học'}\n- Phân tích kỹ thuật từng nhịp và tư thế thân người`,
-            lvd: "6 - 8'",
-            gv: "- Làm mẫu chuẩn xác 2-3 lần kết hợp giải thích chậm kỹ thuật từng nhịp.\n- Cho HS quan sát hình ảnh kỹ thuật SGK đính kèm.\n- Hô nhịp chậm cho học sinh tập mô phỏng từng nhịp.\n- Chỉ ra các sai sót thường gặp: cúi đầu, cong gối, tay chưa thẳng.",
-            hs: "- Đội hình 4 hàng ngang cự ly 1 sải tay so le.\n- Chú ý quan sát động tác mẫu của thầy/cô.\n- Thực hiện tập mô phỏng theo khẩu lệnh."
-          },
-          {
-            content: "3. HOẠT ĐỘNG LUYỆN TẬP\n3.1 Luyện tập đồng loạt cả lớp\n3.2 Luyện tập phân hóa theo tổ\n3.3 Luyện tập cặp đôi sửa sai cho nhau",
-            lvd: "14 - 16'",
-            gv: "- Điều hành cả lớp tập 2-3 lần theo nhịp còi.\n- Phân công các tổ trưởng quản lý luyện tập ở từng khu vực quy định.\n- GV đi từng tổ uốn nắn, sửa sai cụ thể cho từng em.\n- Tổ chức thi đua trình diễn giữa các tổ, biểu dương tổ tập đều, đẹp.",
-            hs: "- Lớp trưởng hô nhịp cho cả lớp tập luyện.\n- Về khu vực tổ luyện tập dưới sự điều hành của tổ trưởng.\n- Cặp đôi đổi vai nhận xét và chỉnh sửa tư thế cho bạn.\n- Tham gia thi đua với tinh thần đoàn kết, tích cực."
-          },
-          {
-            content: "3.5 Trò chơi vận động bổ trợ\n- Rèn luyện phản xạ, độ khéo léo và tinh thần đồng đội",
-            lvd: "4 - 5'",
-            gv: "- GV phổ biến tên trò chơi, luật chơi rõ ràng và tổ chức chơi thử.\n- Điều hành học sinh chơi 2-3 hiệp, nhắc nhở giữ an toàn tuyệt đối.",
-            hs: "- HS nắm vững luật chơi, tham gia nhiệt tình, vui tươi.\n- Giữ cự ly an toàn, cổ vũ văn minh."
-          },
-          {
-            content: "4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n- Thả lỏng toàn thân, hồi phục nhịp thở\n- Đánh giá tiết học và dặn dò bài tập rèn luyện tại nhà",
-            lvd: "4 - 5'",
-            gv: "- Hướng dẫn học sinh thả lỏng cơ bắp, điều hòa nhịp thở nhẹ nhàng.\n- Cùng học sinh nhận xét ưu điểm và nội dung cần rèn thêm.\n- Giao nhiệm vụ tự ôn luyện động tác vào buổi sáng tại nhà.",
-            hs: "- Thực hiện các động tác thả lỏng tay chân, hít thở sâu.\n- Tự giác nhận xét bản thân và các bạn trong tổ.\n- Ghi nhớ dặn dò của giáo viên, giải tán: KHỎE!"
-          }
-        ]
+        topic: resolvedTopic,
+        title: resolvedTitle,
+        rows: meta.fallbackRows(resolvedTitle, focusMovement || resolvedTitle),
       }
     });
   }
 
   try {
-    const prompt = `Bạn là chuyên gia giảng dạy môn Giáo dục Thể chất (GDTC) tiểu học theo Chương trình GDPT 2018 tại Việt Nam.
-Hãy soạn kế hoạch bài dạy chi tiết cho tiết học sau:
-- Khối lớp: ${grade}
-- Tuần học: ${week}
-- Tiết PPCT: ${lessonNum}
-- Chủ đề: ${topic}
-- Tên bài: ${title}
-- Động tác trọng tâm / Nội dung: ${focusMovement || 'Tự động chọn phù hợp theo khung phân phối chương trình'}
+    const prompt = `Bạn là chuyên gia giáo dục Tiểu học Việt Nam, am hiểu sâu Chương trình GDPT 2018 (bộ sách Kết nối tri thức với cuộc sống) và Công văn 2345/BGDĐT-GDTH.
+Hãy soạn kế hoạch bài dạy chi tiết môn ${meta.name} cho tiết học sau:
+- Môn học: ${meta.name}
+- Khối lớp: Lớp ${grade || 1}
+- Tuần học: Tuần ${week || 10}
+- Tiết PPCT: Tiết ${lessonNum || 1}
+- Chủ đề: ${resolvedTopic}
+- Tên bài học: ${resolvedTitle}
+- Trọng tâm bài học: ${focusMovement || resolvedTitle}
 
-Hãy trả về DUY NHẤT một chuỗi JSON hợp lệ (không kèm markdown bọc ngoài khác), theo schema:
+Hãy trả về DUY NHẤT một đối tượng JSON hợp lệ theo đúng schema:
 {
   "topic": "Tên chủ đề",
   "title": "Tên bài học",
   "rows": [
     {
-      "content": "Nội dung hoạt động (Cột 1)",
-      "lvd": "Lượng vận động (Cột 2, VD: 5 - 7', 2 - 3 lần)",
-      "gv": "Kịch bản hoạt động của Giáo viên (Cột 3, gạch đầu dòng chi tiết)",
-      "hs": "Kịch bản hoạt động của Học sinh và đội hình (Cột 4, gạch đầu dòng chi tiết)"
+      "content": "Nội dung hoạt động (Cột 1: Mở đầu / Khám phá / Luyện tập / Vận dụng)",
+      "lvd": "${meta.col2Label} (Cột 2, ngắn gọn VD: 5', 12')",
+      "gv": "Hoạt động tổ chức của Giáo viên (Cột 3, gạch đầu dòng rõ ràng, chuẩn sư phạm)",
+      "hs": "Hoạt động học tập của Học sinh (Cột 4, gạch đầu dòng cụ thể, tích cực)"
     }
   ]
 }
-Yêu cầu gồm đủ 5 hàng:
-1. Hoạt động mở đầu (Nhận lớp, Khởi động chung, Khởi động chuyên môn)
-2. Hình thành kiến thức mới (Học động tác mới, phân tích kỹ thuật nhịp, quan sát tranh ảnh SGK)
-3. Hoạt động luyện tập (Đồng loạt, theo tổ nhóm, cặp đôi)
-4. Trò chơi vận động phát triển thể lực phù hợp lứa tuổi
-5. Hoạt động vận dụng & Hồi tĩnh (Thả lỏng, nhận xét, dặn dò tập ở nhà)
-Lời văn sư phạm chuẩn mực, phù hợp với giáo viên thể dục tiểu học Việt Nam.`;
+Yêu cầu gồm đủ 4 hoạt động chuẩn Công văn 2345:
+1. Hoạt động Khởi động (5')
+2. Hoạt động Khám phá / Hình thành kiến thức mới (12' - 14')
+3. Hoạt động Luyện tập / Thực hành (10' - 12')
+4. Hoạt động Vận dụng / Trải nghiệm (5' - 6')
+Ngôn ngữ tiếng Việt chuẩn mực, bám sát lứa tuổi học sinh lớp ${grade || 1} và đặc trưng môn ${meta.name}.`;
 
-    const response = await aiClient.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-      }
-    });
+    const interaction = await aiClient.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            topic: { type: 'string' },
+            title: { type: 'string' },
+            rows: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  content: { type: 'string' },
+                  lvd: { type: 'string' },
+                  gv: { type: 'string' },
+                  hs: { type: 'string' },
+                },
+                required: ['content', 'lvd', 'gv', 'hs'],
+              },
+            },
+          },
+          required: ['topic', 'title', 'rows'],
+        },
+      },
+    } as any);
 
-    const text = response.text || '';
-    const parsed = JSON.parse(text);
+    const text = extractInteractionText(interaction);
+    const parsed = parseJsonSafe(text);
 
     return res.json({
       success: true,
-      source: 'gemini-3.8-flash',
+      source: 'gemini-helium',
       plan: parsed
     });
   } catch (error: any) {
-    console.warn('Gemini API call notice, falling back to curated pedagogy plan:', error?.message);
+    console.warn('Gemini API call notice, falling back to curated subject pedagogy plan:', error?.message);
     return res.json({
       success: true,
       source: 'curated_standard',
       plan: {
-        topic: topic || 'CHỦ ĐỀ 2: BÀI THỂ DỤC',
-        title: title || `Bài: Rèn luyện kỹ năng động tác (Tiết ${lessonNum || 17})`,
-        rows: [
-          {
-            content: "1. HOẠT ĐỘNG MỞ ĐẦU\n- Nhận lớp, kiểm tra sức khỏe và tác phong\n- Khởi động chung: Xoay cổ tay, cổ chân, khớp gối, khớp hông\n- Khởi động chuyên môn: Chạy bước nhỏ, nâng cao đùi",
-            lvd: "5 - 7'",
-            gv: "- GV nhận lớp, thăm hỏi tình trạng thể lực của học sinh.\n- Phổ biến mục tiêu, yêu cầu cần đạt của tiết học: Nắm vững kỹ thuật và tích cực tập luyện.\n- Nhắc nhở HS khởi động đúng kỹ thuật, chú ý an toàn.",
-            hs: "- Cán sự tập trung 4 hàng ngang, điểm số và báo cáo giáo viên.\n- Cả lớp thực hiện bài khởi động nhịp nhàng theo hiệu lệnh.\n- Tinh thần phấn chấn, sẵn sàng bước vào bài học."
-          },
-          {
-            content: `2. HÌNH THÀNH KIẾN THỨC MỚI\n- ${title || 'Học động tác mới'}\n- Phân tích kỹ thuật nhịp 1, 2, 3, 4 theo tranh minh họa`,
-            lvd: "6 - 8'",
-            gv: "- GV làm mẫu chuẩn xác 2-3 lần (phương pháp trực quan gương).\n- Hướng dẫn quan sát tranh kỹ thuật SGK đính kèm.\n- Hô nhịp chậm cho học sinh tập mô phỏng từng nhịp.\n- Lưu ý sửa sai tư thế thân người và nhịp thở sâu.",
-            hs: "- Đội hình 4 hàng ngang đứng so le, cự ly 1 sải tay.\n- Chú ý quan sát động tác mẫu của giáo viên.\n- Thực hiện mô phỏng theo khẩu lệnh đếm nhịp."
-          },
-          {
-            content: "3. HOẠT ĐỘNG LUYỆN TẬP\n3.1 Luyện tập đồng loạt cả lớp\n3.2 Luyện tập theo tổ / nhóm\n3.3 Luyện tập cặp đôi sửa sai",
-            lvd: "14 - 16'",
-            gv: "- Điều hành cả lớp tập 2-3 lần theo nhịp còi.\n- Phân công các tổ trưởng quản lý luyện tập ở từng khu vực quy định.\n- GV đi từng tổ uốn nắn, sửa sai cụ thể cho từng em.\n- Tổ chức thi đua trình diễn giữa các tổ, biểu dương tổ tập đều, đẹp.",
-            hs: "- Lớp trưởng hô nhịp cho cả lớp tập luyện.\n- Về khu vực tổ luyện tập dưới sự điều hành của tổ trưởng.\n- Cặp đôi đổi vai nhận xét và chỉnh sửa tư thế cho bạn.\n- Tham gia thi đua với tinh thần đoàn kết, tích cực."
-          },
-          {
-            content: "3.5 Trò chơi vận động bổ trợ\n- Rèn luyện phản xạ, độ khéo léo và tinh thần đồng đội",
-            lvd: "4 - 5'",
-            gv: "- GV phổ biến tên trò chơi, luật chơi rõ ràng và tổ chức chơi thử.\n- Điều hành học sinh chơi 2-3 hiệp, nhắc nhở giữ an toàn tuyệt đối.",
-            hs: "- HS nắm vững luật chơi, tham gia nhiệt tình, vui tươi.\n- Giữ cự ly an toàn, cổ vũ văn minh."
-          },
-          {
-            content: "4. HOẠT ĐỘNG VẬN DỤNG & HỒI TĨNH\n- Thả lỏng toàn thân, hồi phục nhịp thở\n- Đánh giá tiết học và dặn dò bài tập rèn luyện tại nhà",
-            lvd: "4 - 5'",
-            gv: "- Hướng dẫn học sinh thả lỏng cơ bắp, điều hòa nhịp thở nhẹ nhàng.\n- Cùng học sinh nhận xét ưu điểm và nội dung cần rèn thêm.\n- Giao nhiệm vụ tự ôn luyện động tác vào buổi sáng tại nhà.",
-            hs: "- Thực hiện các động tác thả lỏng tay chân, hít thở sâu.\n- Tự giác nhận xét bản thân và các bạn trong tổ.\n- Ghi nhớ dặn dò của giáo viên, giải tán: KHỎE!"
-          }
-        ]
+        topic: resolvedTopic,
+        title: resolvedTitle,
+        rows: meta.fallbackRows(resolvedTitle, focusMovement || resolvedTitle),
       }
     });
   }
 });
 
-// API: Phân tích kỹ thuật động tác qua AI
+// API: Phân tích trọng tâm hoạt động / kỹ thuật theo bộ môn qua AI
 app.post('/api/ai/analyze-exercise', async (req: Request, res: Response) => {
-  const { exerciseName, grade, imageData } = req.body;
+  const { subject, exerciseName, grade } = req.body;
+  const meta = getSubjectMeta(subject);
 
   if (!aiClient) {
+    const fb = meta.fallbackVision(exerciseName);
     return res.json({
       success: true,
       analysis: {
-        name: exerciseName || 'Động tác GDTC',
-        technicalCues: [
-          'Thân người giữ thẳng, mắt nhìn về phía trước',
-          'Biên độ tay chân mở rộng dứt khoát, kết hợp hít sâu bằng mũi và thở bằng miệng',
-          'Chân tiếp đất nhẹ nhàng bằng nửa trước bàn chân để giảm chấn động'
-        ],
-        commonErrors: [
-          'Tay chưa vươn hết biên độ hoặc cong khuỷu tay',
-          'Đầu cúi quá thấp làm mất thăng bằng',
-          'Thực hiện sai nhịp thở so với nhịp động tác'
-        ],
-        coachingTips: 'Giáo viên nên đứng cùng hướng hoặc phương pháp soi gương, hô nhịp rõ ràng 1-2-3-4 dứt khoát.'
+        name: exerciseName || fb.name,
+        technicalCues: fb.technicalCues,
+        commonErrors: fb.commonErrors,
+        coachingTips: `Giáo viên môn ${meta.name} nên kết hợp trực quan SGK và tổ chức thảo luận nhóm nhỏ để học sinh lớp ${grade || 1} tiếp thu nhẹ nhàng, hiệu quả.`
       }
     });
   }
 
   try {
-    const prompt = `Bạn là giảng viên thể thao sư phạm chuyên về Giáo dục Thể chất lứa tuổi học sinh tiểu học (Khối ${grade || 1}).
-Hãy phân tích kỹ thuật cho động tác / bài tập: "${exerciseName}".
-Trả về kết quả JSON với format:
+    const prompt = `Bạn là chuyên gia sư phạm môn ${meta.name} Tiểu học (Lớp ${grade || 1}) theo Chương trình GDPT 2018.
+Hãy phân tích trọng tâm sư phạm cho nội dung: "${exerciseName || meta.name}".
+Trả về JSON với format:
 {
-  "name": "${exerciseName}",
-  "technicalCues": ["Yếu lĩnh 1", "Yếu lĩnh 2", "Yếu lĩnh 3"],
-  "commonErrors": ["Lỗi sai thường gặp 1", "Lỗi sai thường gặp 2", "Lỗi sai thường gặp 3"],
-  "coachingTips": "Lời khuyên sư phạm cho giáo viên khi sửa sai cho học sinh."
+  "name": "${exerciseName || meta.name}",
+  "technicalCues": ["Điểm trọng tâm 1", "Điểm trọng tâm 2", "Điểm trọng tâm 3"],
+  "commonErrors": ["Khó khăn/lỗi thường gặp 1", "Khó khăn/lỗi thường gặp 2"],
+  "coachingTips": "Lời khuyên sư phạm ngắn gọn cho giáo viên khi hướng dẫn học sinh."
 }`;
 
-    const response = await aiClient.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-      }
-    });
+    const interaction = await aiClient.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+      },
+    } as any);
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = parseJsonSafe(extractInteractionText(interaction) || '{}');
     return res.json({ success: true, analysis: parsed });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message });
+    const fb = meta.fallbackVision(exerciseName);
+    return res.json({
+      success: true,
+      analysis: {
+        name: exerciseName || fb.name,
+        technicalCues: fb.technicalCues,
+        commonErrors: fb.commonErrors,
+        coachingTips: `Tổ chức hoạt động trực quan kết hợp thực hành nhóm phù hợp lứa tuổi lớp ${grade || 1}.`
+      }
+    });
   }
 });
 
-// API: Phân tích hình ảnh động tác SGK bằng Gemini Vision AI
+// API: Phân tích hình ảnh SGK đa môn bằng Gemini Vision AI
 app.post('/api/ai/analyze-vision', async (req: Request, res: Response) => {
-  const { imageBase64, grade, lessonTitle } = req.body;
+  const { subject, imageBase64, grade, lessonTitle } = req.body;
+  const meta = getSubjectMeta(subject);
 
   if (!imageBase64) {
     return res.status(400).json({ success: false, error: 'Thiếu dữ liệu hình ảnh' });
   }
 
-  // Fallback function when AI client is unavailable or overloaded
-  const getFallbackAnalysis = () => {
-    const isGame = lessonTitle && (lessonTitle.toLowerCase().includes('trò chơi') || lessonTitle.toLowerCase().includes('chơi'));
-    return {
-      name: isGame ? 'Trò chơi vận động tiếp sức' : 'Động tác kỹ thuật bài thể dục',
-      category: isGame ? 'tro_choi' : 'dong_tac',
-      targetColumn: isGame ? 'hs' : 'content',
-      lvd: isGame ? "4 - 5'" : "5 - 7'",
-      caption: isGame
-        ? 'Hình minh họa luật chơi và sơ đồ tham gia trò chơi rèn luyện phản xạ.'
-        : 'Tư thế động tác chuẩn xác, biên độ mở rộng theo nhịp đếm, hít thở sâu.',
-      technicalCues: [
-        'Giữ thăng bằng trọng tâm cơ thể, thân người thẳng',
-        'Phối hợp tay chân nhịp nhàng với nhịp hô hấp tự nhiên',
-        'Tiếp đất nhẹ nhàng bằng nửa trước bàn chân để giảm chấn động'
-      ],
-      commonErrors: [
-        'Cúi đầu hoặc cong lưng làm mất thăng bằng',
-        'Thực hiện vội vàng chưa mở hết biên độ cánh tay'
-      ],
-      gvScript: '- GV làm mẫu chuẩn xác 2-3 lần kết hợp phân tích kỹ thuật từng nhịp.\n- Cho HS quan sát hình ảnh SGK đính kèm.\n- Hô nhịp dứt khoát và hướng dẫn HS sửa sai tư thế.',
-      hsScript: '- Đội hình 4 hàng ngang cự ly 1 sải tay so le.\n- Quan sát mẫu của GV và thực hiện đồng loạt theo nhịp đếm.'
-    };
-  };
+  const getFallbackAnalysis = () => meta.fallbackVision(lessonTitle);
 
-  if (!aiClient) {
+  if (!aiClient || imageBase64.startsWith('data:image/svg+xml')) {
     return res.json({ success: true, source: 'curated_vision_fallback', analysis: getFallbackAnalysis() });
   }
 
@@ -255,75 +517,59 @@ app.post('/api/ai/analyze-vision', async (req: Request, res: Response) => {
       const parts = imageBase64.split(';base64,');
       mimeType = parts[0].replace('data:', '') || 'image/png';
       cleanBase64 = parts[1];
-    } else if (imageBase64.startsWith('data:image/svg+xml')) {
-      return res.json({ success: true, source: 'svg_detected', analysis: getFallbackAnalysis() });
+    } else if (!imageBase64.startsWith('/9j/') && !imageBase64.startsWith('iVBOR')) {
+      return res.json({ success: true, source: 'non_base64_asset', analysis: getFallbackAnalysis() });
     }
 
-    const imagePart = {
-      inlineData: {
-        mimeType: mimeType.includes('jpeg') || mimeType.includes('jpg') ? 'image/jpeg' : 'image/png',
-        data: cleanBase64,
-      },
-    };
-
-    const textPart = {
-      text: `Bạn là chuyên gia giảng dạy môn Giáo dục Thể chất tiểu học (GDTC) tại Việt Nam theo Chương trình GDPT 2018.
-Khối lớp mục tiêu: Khối ${grade || 1}. Tiết học: ${lessonTitle || 'Bài thể dục phát triển chung'}.
-Hãy quan sát hình ảnh vừa bóc tách từ sách giáo khoa và phân tích chi tiết:
-1. Nhận diện tên động tác kỹ thuật hoặc tên sơ đồ/trò chơi vận động thể hiện trong ảnh.
-2. Xác định category: "dong_tac" (ảnh động tác kỹ thuật cá nhân - ghép vào Cột Nội dung), "tap_luyen" (sơ đồ đội hình tập luyện), hoặc "tro_choi" (trò chơi vận động).
-3. Xác định targetColumn: "content" (Cột Nội dung) nếu là "dong_tac"; hoặc "hs" (Cột Hoạt động HS) nếu là "tap_luyen" / "tro_choi".
-4. Lượng vận động gợi ý (lvd, VD: "5 - 7'", "2x8 nhịp").
-5. Chú thích ngắn gọn (caption, 1-2 câu miêu tả kỹ thuật).
-6. 2-3 Yếu lĩnh kỹ thuật cốt lõi (technicalCues).
-7. 2 Lỗi sai học sinh tiểu học hay mắc (commonErrors).
-8. Kịch bản sư phạm Giáo viên (gvScript): khẩu lệnh, thị phạm, chỉ ra sai sót.
-9. Kịch bản sư phạm Học sinh (hsScript): đội hình, động tác thực hiện.
-
-Trả về DUY NHẤT chuỗi JSON hợp lệ, không bọc markdown khác:
+    const promptText = `Bạn là chuyên gia sư phạm môn ${meta.name} Tiểu học theo Chương trình GDPT 2018 tại Việt Nam.
+Khối lớp mục tiêu: Lớp ${grade || 1}. Bài học: ${lessonTitle || meta.defaultTopic}.
+Hãy quan sát hình ảnh bóc tách từ sách giáo khoa và thực hiện: ${meta.visionFocus}.
+Trả về DUY NHẤT một đối tượng JSON hợp lệ:
 {
-  "name": "Tên động tác / sơ đồ",
-  "category": "dong_tac",
-  "targetColumn": "content",
-  "lvd": "5 - 7'",
-  "caption": "Mô tả tư thế",
-  "technicalCues": ["Yếu lĩnh 1", "Yếu lĩnh 2"],
-  "commonErrors": ["Lỗi 1", "Lỗi 2"],
-  "gvScript": "- GV làm mẫu...",
-  "hsScript": "- Đội hình..."
-}`
-    };
+  "name": "Tên hình ảnh / hoạt động / kiến thức minh họa",
+  "category": "dong_tac" | "tap_luyen" | "tro_choi",
+  "targetColumn": "content" | "hs",
+  "lvd": "Thời lượng gợi ý (VD: 10 - 12')",
+  "caption": "Chú thích ngắn gọn 1-2 câu phục vụ giáo án",
+  "technicalCues": ["Trọng tâm sư phạm 1", "Trọng tâm sư phạm 2", "Trọng tâm sư phạm 3"],
+  "commonErrors": ["Điểm học sinh hay nhầm lẫn 1", "Điểm học sinh hay nhầm lẫn 2"],
+  "gvScript": "Kịch bản hướng dẫn của Giáo viên (gạch đầu dòng)",
+  "hsScript": "Kịch bản hoạt động của Học sinh (gạch đầu dòng)"
+}
+Quy ước: dùng category="dong_tac" & targetColumn="content" cho tranh kiến thức/tư liệu SGK; dùng category="tap_luyen" hoặc "tro_choi" & targetColumn="hs" cho sơ đồ hoạt động nhóm/trò chơi học tập.`;
 
-    const response = await aiClient.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: { parts: [imagePart, textPart] },
-      config: {
-        responseMimeType: 'application/json',
-      }
-    });
+    const interaction = await aiClient.interactions.create({
+      model: 'gemini-helium',
+      input: [
+        {
+          type: 'image',
+          mime_type: mimeType.includes('jpeg') || mimeType.includes('jpg') ? 'image/jpeg' : 'image/png',
+          data: cleanBase64,
+        },
+        {
+          type: 'text',
+          text: promptText,
+        },
+      ],
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+      },
+    } as any);
 
-    const parsed = JSON.parse(response.text || '{}');
+    const parsed = parseJsonSafe(extractInteractionText(interaction) || '{}');
     return res.json({
       success: true,
-      source: 'gemini-3.8-flash-vision',
+      source: 'gemini-helium-vision',
       analysis: parsed
     });
   } catch (error: any) {
-    console.warn('Vision API notice, using fallback:', error?.message);
+    console.warn('Vision API notice, using subject fallback:', error?.message);
     return res.json({
       success: true,
       source: 'fallback-heuristics',
-      analysis: {
-        name: 'Động tác thể dục cơ bản SGK',
-        category: 'dong_tac',
-        targetColumn: 'content',
-        lvd: "5 - 7'",
-        caption: 'Tư thế động tác chuẩn xác, thân người thẳng, nhịp nhàng.',
-        technicalCues: ['Giữ thẳng thân người', 'Biên độ tay chân mở rộng dứt khoát', 'Hít thở đều đặn'],
-        commonErrors: ['Cúi đầu mất thăng bằng', 'Chưa thẳng cánh tay'],
-        gvScript: '- GV làm mẫu chuẩn xác 2-3 lần.\n- Cho HS quan sát tranh ảnh SGK đính kèm.\n- Hô nhịp dứt khoát và hướng dẫn HS sửa sai.',
-        hsScript: '- Đội hình 4 hàng ngang cự ly 1 sải tay so le.\n- Chú ý quan sát và thực hiện theo nhịp hô.',
-      }
+      analysis: getFallbackAnalysis()
     });
   }
 });
@@ -1504,6 +1750,265 @@ CRITICAL MANDATORY REQUIREMENT: ABSOLUTELY NO TEXT, NO LETTERS, NO NUMBERS, NO W
   });
 });
 
+
+// API: Sản xuất Hình ảnh Học Liệu AI cho 5 bộ môn (Âm nhạc, Mỹ thuật, Lịch sử & Địa lí, TN&XH, Đạo đức)
+app.post('/api/ai/generate-media-image', async (req: Request, res: Response) => {
+  const {
+    prompt = '',
+    subject = 'dao_duc',
+    grade = 4,
+    style = 'sgk_2d',
+    aspectRatio = '4:3',
+    referenceImageBase64 = '',
+  } = req.body || {};
+
+  const safePrompt = String(prompt).trim();
+  if (!safePrompt) {
+    return res.status(400).json({ success: false, error: 'Vui lòng nhập mô tả hình ảnh học liệu cần tạo.' });
+  }
+
+  const subjectMeta = SERVER_SUBJECT_META[subject] || SERVER_SUBJECT_META.dao_duc;
+  const allowedRatios = ['1:1', '4:3', '16:9', '3:4', '9:16'];
+  const safeRatio = allowedRatios.includes(aspectRatio) ? aspectRatio : '4:3';
+
+  const styleDirective =
+    style === 'watercolor'
+      ? 'Soft Vietnamese children storybook watercolor illustration, warm harmonious colors, clean composition'
+      : style === '3d_friendly'
+      ? 'Friendly 3D Pixar-style educational illustration for Vietnamese primary school students, bright daylight, soft lighting'
+      : style === 'line_art'
+      ? 'Clean black-and-white educational line art worksheet drawing for coloring and classroom handouts, crisp outlines, pure white background'
+      : 'Authentic Vietnamese GDPT 2018 primary textbook illustration (Kết nối tri thức với cuộc sống), crisp clean vector outlines, cheerful educational scene, Vietnamese primary school students and teachers';
+
+  const fullPrompt = `Subject: ${subjectMeta.name} (Grade ${grade} primary school in Vietnam).
+Educational illustration scene: ${safePrompt}
+Art style: ${styleDirective}.
+Strict quality rule: Bright, age-appropriate, culturally authentic Vietnamese classroom or daily-life context, ZERO watermarks, ZERO publisher logos, ZERO garbled text.`;
+
+  if (!aiClient) {
+    return res.status(402).json({
+      success: false,
+      needsPaidKey: true,
+      error: 'Chưa kết nối khóa Gemini API trả phí trên máy chủ. Bạn có thể cấu hình khóa API trả phí để bật tạo ảnh AI độ nét cao.',
+    });
+  }
+
+  try {
+    const interactionsApi = (aiClient as unknown as {
+      interactions?: {
+        create: (payload: Record<string, unknown>) => Promise<{
+          output_image?: { data?: string; mime_type?: string };
+          steps?: Array<{ type?: string; content?: Array<{ type?: string; data?: string; mime_type?: string }> }>;
+        }>;
+      };
+    }).interactions;
+
+    let imageUrl = '';
+    if (interactionsApi?.create) {
+      let inputPayload: unknown = fullPrompt;
+      if (referenceImageBase64 && typeof referenceImageBase64 === 'string' && referenceImageBase64.length > 100) {
+        let mimeType = 'image/png';
+        let cleanData = referenceImageBase64;
+        if (referenceImageBase64.includes(';base64,')) {
+          const split = referenceImageBase64.split(';base64,');
+          mimeType = split[0].replace('data:', '') || 'image/png';
+          cleanData = split[1];
+        }
+        inputPayload = [
+          { type: 'image', data: cleanData, mime_type: mimeType },
+          { type: 'text', text: fullPrompt },
+        ];
+      }
+
+      const interaction = await interactionsApi.create({
+        model: 'gemini-3.1-flash-lite-image',
+        input: inputPayload,
+        response_format: {
+          type: 'image',
+          aspect_ratio: safeRatio,
+        },
+        store: false,
+      });
+
+      if (interaction?.output_image?.data) {
+        const mime = interaction.output_image.mime_type || 'image/png';
+        imageUrl = `data:${mime};base64,${interaction.output_image.data}`;
+      } else if (Array.isArray(interaction?.steps)) {
+        for (const step of interaction.steps) {
+          if (step.type === 'model_output' && Array.isArray(step.content)) {
+            const imgBlock = step.content.find((b) => b.type === 'image' && b.data);
+            if (imgBlock?.data) {
+              imageUrl = `data:${imgBlock.mime_type || 'image/png'};base64,${imgBlock.data}`;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (!imageUrl) {
+      const response = await aiClient.models.generateContent({
+        model: 'gemini-3.1-flash-lite-image',
+        contents: { parts: [{ text: fullPrompt }] },
+        config: { imageConfig: { aspectRatio: safeRatio } },
+      });
+      const parts = response?.candidates?.[0]?.content?.parts || [];
+      for (const part of parts) {
+        if (part.inlineData?.data) {
+          imageUrl = `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
+          break;
+        }
+      }
+    }
+
+    if (!imageUrl) {
+      throw new Error('Mô hình không trả về dữ liệu hình ảnh.');
+    }
+
+    return res.json({
+      success: true,
+      source: 'gemini-3.1-flash-lite-image',
+      imageUrl,
+      subject,
+      grade,
+      prompt: safePrompt,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isBillingOrKey = /402|403|401|billing|quota|paid|API key|PERMISSION_DENIED/i.test(msg);
+    return res.status(isBillingOrKey ? 402 : 500).json({
+      success: false,
+      needsPaidKey: isBillingOrKey,
+      error: isBillingOrKey
+        ? 'Tính năng tạo ảnh học liệu AI cần khóa Gemini API trả phí đang hoạt động. Bạn có thể kích hoạt thanh toán API Key sau khi hoàn tất kiểm tra giao diện.'
+        : `Không thể tạo ảnh lúc này: ${msg.slice(0, 180)}`,
+    });
+  }
+});
+
+// API: Sản xuất Video Minh Họa Học Liệu AI (gemini-omni-1.2-flash trên v1beta)
+app.post('/api/ai/generate-media-video', async (req: Request, res: Response) => {
+  const {
+    prompt = '',
+    subject = 'dao_duc',
+    grade = 4,
+    aspectRatio = '16:9',
+    duration = '6s',
+    resolution = '720p',
+    referenceImageBase64 = '',
+  } = req.body || {};
+
+  const safePrompt = String(prompt).trim();
+  if (!safePrompt) {
+    return res.status(400).json({ success: false, error: 'Vui lòng nhập kịch bản video minh họa bài học.' });
+  }
+
+  if (!mediaBetaAi) {
+    return res.status(402).json({
+      success: false,
+      needsPaidKey: true,
+      error: 'Chưa kết nối khóa Gemini API trả phí trên máy chủ để tạo video học liệu AI.',
+    });
+  }
+
+  const subjectMeta = SERVER_SUBJECT_META[subject] || SERVER_SUBJECT_META.dao_duc;
+  const safeRatio = aspectRatio === '9:16' ? '9:16' : '16:9';
+  const safeDuration = /^(3|4|5|6|7|8|9|10|12|15)s$/.test(String(duration)) ? String(duration) : '6s';
+  const safeRes = ['360p', '720p', '1080p'].includes(resolution) ? resolution : '720p';
+
+  const videoPrompt = `Educational classroom demonstration video for Vietnamese primary school (${subjectMeta.name}, Grade ${grade}): ${safePrompt}. Bright, cheerful, child-friendly 2D/3D educational animation, clear visual storytelling, no garbled text or watermarks.`;
+
+  try {
+    const betaInteractions = (mediaBetaAi as unknown as {
+      interactions?: {
+        create: (
+          payload: Record<string, unknown>,
+          opts?: Record<string, unknown>
+        ) => Promise<{
+          status?: string;
+          output_video?: { data?: string; uri?: string; mime_type?: string };
+        }>;
+      };
+    }).interactions;
+
+    if (!betaInteractions?.create) {
+      return res.status(402).json({
+        success: false,
+        needsPaidKey: true,
+        error: 'Môi trường chưa sẵn sàng tạo video trực tiếp (cần khóa API trả phí Gemini Omni Video).',
+      });
+    }
+
+    let inputPayload: unknown = videoPrompt;
+    if (referenceImageBase64 && typeof referenceImageBase64 === 'string' && referenceImageBase64.length > 100) {
+      let mimeType = 'image/png';
+      let cleanData = referenceImageBase64;
+      if (referenceImageBase64.includes(';base64,')) {
+        const split = referenceImageBase64.split(';base64,');
+        mimeType = split[0].replace('data:', '') || 'image/png';
+        cleanData = split[1];
+      }
+      inputPayload = [
+        { type: 'image', mime_type: mimeType, data: cleanData },
+        { type: 'text', text: videoPrompt },
+      ];
+    }
+
+    const interaction = await betaInteractions.create(
+      {
+        model: 'gemini-omni-1.2-flash',
+        input: inputPayload,
+        background: false,
+        store: false,
+        stream: false,
+        response_format: {
+          type: 'video',
+          aspect_ratio: safeRatio,
+          duration: safeDuration,
+          resolution: safeRes,
+        },
+      },
+      { timeout: 300_000 }
+    );
+
+    const videoPart = interaction?.output_video;
+    let videoBuffer: Buffer | null = null;
+    if (videoPart?.data) {
+      videoBuffer = Buffer.from(videoPart.data, 'base64');
+    } else if (videoPart?.uri) {
+      const parsedUri = new URL(videoPart.uri);
+      if (
+        parsedUri.protocol === 'https:' &&
+        parsedUri.hostname === 'generativelanguage.googleapis.com'
+      ) {
+        const upstream = await fetch(parsedUri, {
+          headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY ?? '' },
+        });
+        if (upstream.ok) {
+          videoBuffer = Buffer.from(await upstream.arrayBuffer());
+        }
+      }
+    }
+
+    if (!videoBuffer) {
+      throw new Error(`Không nhận được dữ liệu video (trạng thái: ${interaction?.status ?? 'unknown'})`);
+    }
+
+    res.setHeader('Content-Type', videoPart?.mime_type || 'video/mp4');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(videoBuffer);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isBillingOrKey = /402|403|401|404|billing|quota|paid|API key|PERMISSION_DENIED/i.test(msg);
+    return res.status(isBillingOrKey ? 402 : 500).json({
+      success: false,
+      needsPaidKey: isBillingOrKey,
+      error: isBillingOrKey
+        ? 'Tính năng tạo Video học liệu AI (Gemini Omni) yêu cầu khóa API trả phí. Giao diện sản xuất video đã sẵn sàng và sẽ chạy ngay khi bạn kích hoạt thanh toán API Key.'
+        : `Không thể tạo video lúc này: ${msg.slice(0, 180)}`,
+    });
+  }
+});
 
 // Setup Vite middleware in dev or static files in production
 async function startServer() {

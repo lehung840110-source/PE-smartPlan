@@ -1,18 +1,25 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import mammoth from 'mammoth';
 import {
-  WeeklyMasterScheduleRow,
-  getCurriculumRule,
-  cleanLessonTitleForHeader,
-  cleanTopicForDisplay,
-  auditCurriculumSync,
-  autoSyncCurriculumAndPlans,
-  AuditReport,
-} from '../utils/curriculumAuditSync';
+  SUBJECTS_MAP,
+  buildSubjectMasterPlan,
+  buildSubjectWeeklySchedule,
+  auditSubjectCurriculumSync,
+  SubjectAuditReport,
+} from '../data/multiSubjectData';
 import { MasterPlanItem } from '../data/masterTemplateTuan8';
-import { SgkImageItem, SchoolSettings, LessonRow } from '../types/gdtc';
-import { resolveAccurateGameImage, resolveAccurateMovement, createBalanced7LessonRows } from '../utils/planAutoMatcher';
+import {
+  SgkImageItem,
+  SchoolSettings,
+  LessonRow,
+  LessonTableConfig,
+  SubjectId,
+  PrimaryGrade,
+  WeeklyMasterScheduleRow
+} from '../types/gdtc';
+import { ColumnLayoutSelector } from './ColumnLayoutSelector';
 import { setAppStateDB } from '../utils/db';
+import { exportWordDocument } from '../utils/exportUtils';
 import {
   Printer,
   ShieldCheck,
@@ -24,14 +31,11 @@ import {
   FileText,
   CheckCircle,
   Edit3,
-  Save,
-  ImageIcon,
-  Users,
-  Eye,
-  Plus
+  Download
 } from 'lucide-react';
 
 interface TabExportPrintProps {
+  activeSubject: SubjectId;
   week: number;
   grade: number;
   lessonNum: number;
@@ -44,125 +48,83 @@ interface TabExportPrintProps {
   allMasterPlans?: Record<string, MasterPlanItem>;
   onUpdateMasterPlanItem?: (key: string, plan: MasterPlanItem) => void;
   images: SgkImageItem[];
+  tableConfig: LessonTableConfig;
+  onChangeTableConfig: (next: LessonTableConfig) => void;
   showToast: (msg: string) => void;
   onUpdateMasterPlan?: (updated: MasterPlanItem) => void;
   onNavigateToLibrary?: () => void;
+  onNavigateToScan?: (targetGrade?: number, lessonTitle?: string) => void;
+}
+
+function parseRowHeading(row: LessonRow, includeDuration: boolean): { title: string; subtitle: string } {
+  const lines = (row.content || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const rawTitle = lines[0] || 'Hoạt động dạy học';
+  const extraLines = lines.slice(1).join('\n');
+  const hasDurationAlready = /\(\s*\d+.*\)/.test(rawTitle);
+  const title =
+    includeDuration && row.lvd && !hasDurationAlready
+      ? `${rawTitle} (${row.lvd})`
+      : rawTitle;
+  return { title, subtitle: extraLines };
 }
 
 export const TabExportPrint: React.FC<TabExportPrintProps> = ({
+  activeSubject,
   week: initialWeek,
-  grade: initialGrade,
-  lessonNum: initialLessonNum,
-  topic: initialTopic,
-  title: initialTitle,
-  lessonRows,
   schoolSettings,
-  onUpdateSchoolSettings,
   currentMasterPlan,
-  allMasterPlans,
   onUpdateMasterPlanItem,
-  images = [],
+  tableConfig,
+  onChangeTableConfig,
   showToast,
-  onUpdateMasterPlan,
-  onNavigateToLibrary
 }) => {
-  // 1. Dynamic Week Selection (Weeks 1 to 35) with persistent storage
+  const subjectCfg = SUBJECTS_MAP[activeSubject];
+
   const [selectedWeek, setSelectedWeek] = useState<number>(() => {
     try {
-      const saved = localStorage.getItem('gdtc_active_week');
+      const saved = localStorage.getItem(`smartplan_week_${activeSubject}`);
       if (saved) {
         const parsed = parseInt(saved, 10);
         if (!isNaN(parsed) && parsed >= 1 && parsed <= 35) return parsed;
       }
-    } catch (e) {
-      console.warn(e);
+    } catch {
+      // ignore
     }
     return initialWeek || currentMasterPlan?.week || 10;
   });
 
-  const [customDateRange, setCustomDateRange] = useState<string>(() => {
-    try {
-      const savedDates = localStorage.getItem(`gdtc_dates_w${selectedWeek}`);
-      if (savedDates) {
-        const parsed = JSON.parse(savedDates);
-        if (parsed?.dateRange) return parsed.dateRange;
-      }
-    } catch (e) {
-      console.warn(e);
-    }
-    return selectedWeek === 9 ? 'Từ ngày 02-06 tháng 11 năm 2026' : 'Từ ngày 09-13 tháng 11 năm 2026';
-  });
+  const [selectedGradeTab, setSelectedGradeTab] = useState<PrimaryGrade>(subjectCfg.defaultGrade);
 
-  const [customApprovalDate, setCustomApprovalDate] = useState<string>(() => {
-    try {
-      const savedDates = localStorage.getItem(`gdtc_dates_w${selectedWeek}`);
-      if (savedDates) {
-        const parsed = JSON.parse(savedDates);
-        if (parsed?.approvalDate) return parsed.approvalDate;
-      }
-    } catch (e) {
-      console.warn(e);
-    }
-    return selectedWeek === 9 ? 'Vệ Giang, ngày 06 tháng 11 năm 2026' : 'Vệ Giang, ngày 13 tháng 11 năm 2026';
-  });
-
-  // Default timetable generator for any week
-  const generateDefaultSchedule = (w: number): WeeklyMasterScheduleRow[] => {
-    const r1 = getCurriculumRule(1, 19, w);
-    const r3 = getCurriculumRule(3, 19, w);
-    const r5_1 = getCurriculumRule(5, 19, w);
-    const r5_2 = getCurriculumRule(5, 20, w);
-
-    return [
-      { dayOfWeek: 'Thứ 2', session: 'Sáng', period: 2, classRoom: '1A4', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 1)`, ppct: 19, integrationNotes: '- Mã 4.1TC1a / 6.1TC2a: Ứng dụng học liệu số và AI quan sát phân tích tư thế vận động.', equipment: 'SGK, Tranh ảnh, video, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 2', session: 'Sáng', period: 3, classRoom: '1A5', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 1)`, ppct: 19, integrationNotes: '- Mã 4.1TC1a / 6.1TC2a: Ứng dụng học liệu số và AI quan sát phân tích tư thế vận động.', equipment: 'SGK, Tranh ảnh, video, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 2', session: 'Sáng', period: 4, classRoom: '1A3', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 1)`, ppct: 19, integrationNotes: '- Mã 4.1TC1a / 6.1TC2a: Ứng dụng học liệu số và AI quan sát phân tích tư thế vận động.', equipment: 'SGK, Tranh ảnh, video, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 2', session: 'Chiều', period: 2, classRoom: '1A1', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 1)`, ppct: 19, integrationNotes: '- Mã 4.1TC1a / 6.1TC2a: Ứng dụng học liệu số và AI quan sát phân tích tư thế vận động.', equipment: 'SGK, Tranh ảnh, video, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 2', session: 'Chiều', period: 3, classRoom: '1A2', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 1)`, ppct: 19, integrationNotes: '- Mã 4.1TC1a / 6.1TC2a: Ứng dụng học liệu số và AI quan sát phân tích tư thế vận động.', equipment: 'SGK, Tranh ảnh, video, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 3', session: 'Chiều', period: 1, classRoom: '5A1', grade: 5, lessonTitle: `${r5_1.cleanTitle} (tiết 1)`, ppct: 19, integrationNotes: '- Mã 4.1TC1a / 6.1TC2a: Ứng dụng học liệu số và AI quan sát phân tích tư thế vận động.', equipment: 'SGK, Tranh ảnh, video, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 3', session: 'Chiều', period: 2, classRoom: '3A1', grade: 3, lessonTitle: `${r3.cleanTitle} (tiết 1)`, ppct: 19, integrationNotes: '- Tuần 10: Giữ gìn sân tập xanh - sạch - đẹp, không xả rác bừa bãi, bảo quản dụng cụ.', equipment: 'SGK, Tranh ảnh, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 3', session: 'Chiều', period: 3, classRoom: '5A2', grade: 5, lessonTitle: `${r5_1.cleanTitle} (tiết 1)`, ppct: 19, integrationNotes: '- Mã 4.1TC1a / 6.1TC2a: Ứng dụng học liệu số và AI quan sát phân tích tư thế vận động.', equipment: 'SGK, Tranh ảnh, video, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 5', session: 'Sáng', period: 2, classRoom: '1A1', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 2)`, ppct: 20, integrationNotes: '- Tuần 10: Rèn luyện tác phong nhanh nhẹn, giữ vững cự ly cự chuẩn và tinh thần kỷ luật.', equipment: 'SGK, Tranh ảnh, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 5', session: 'Sáng', period: 3, classRoom: '1A2', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 2)`, ppct: 20, integrationNotes: '- Tuần 10: Rèn luyện tác phong nhanh nhẹn, giữ vững cự ly cự chuẩn và tinh thần kỷ luật.', equipment: 'SGK, Tranh ảnh, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 5', session: 'Chiều', period: 1, classRoom: '5A1', grade: 5, lessonTitle: `${r5_2.cleanTitle} (tiết 2)`, ppct: 20, integrationNotes: '- Tuần 10: Tinh thần đoàn kết, hỗ trợ đồng đội trong luyện tập và trò chơi vận động.', equipment: 'SGK, Tranh ảnh, gậy thể dục' },
-      { dayOfWeek: 'Thứ 5', session: 'Chiều', period: 2, classRoom: '3A1', grade: 3, lessonTitle: `${r3.cleanTitle} (tiết 2)`, ppct: 20, integrationNotes: '- Tuần 10: Rèn luyện tác phong nhanh nhẹn, giữ vững cự ly cự chuẩn và tinh thần kỷ luật.', equipment: 'SGK, Tranh ảnh, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 5', session: 'Chiều', period: 3, classRoom: '5A2', grade: 5, lessonTitle: `${r5_2.cleanTitle} (tiết 2)`, ppct: 20, integrationNotes: '- Tuần 10: Tinh thần đoàn kết, hỗ trợ đồng đội trong luyện tập và trò chơi vận động.', equipment: 'SGK, Tranh ảnh, gậy thể dục' },
-      { dayOfWeek: 'Thứ 6', session: 'Sáng', period: 2, classRoom: '1A4', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 2)`, ppct: 20, integrationNotes: '- Tuần 10: Rèn luyện tác phong nhanh nhẹn, giữ vững cự ly cự chuẩn và tinh thần kỷ luật.', equipment: 'SGK, Tranh ảnh, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 6', session: 'Sáng', period: 3, classRoom: '1A5', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 2)`, ppct: 20, integrationNotes: '- Tuần 10: Rèn luyện tác phong nhanh nhẹn, giữ vững cự ly cự chuẩn và tinh thần kỷ luật.', equipment: 'SGK, Tranh ảnh, dụng cụ TL' },
-      { dayOfWeek: 'Thứ 6', session: 'Sáng', period: 4, classRoom: '1A3', grade: 1, lessonTitle: `${r1.cleanTitle} (tiết 2)`, ppct: 20, integrationNotes: '- Tuần 10: Rèn luyện tác phong nhanh nhẹn, giữ vững cự ly cự chuẩn và tinh thần kỷ luật.', equipment: 'SGK, Tranh ảnh, dụng cụ TL' },
-    ];
-  };
-
-  // Timetable State with priority to stored uploaded plan
-  const [weeklyScheduleRows, setWeeklyScheduleRows] = useState<WeeklyMasterScheduleRow[]>(() => {
-    try {
-      const saved = localStorage.getItem(`gdtc_schedule_w${selectedWeek}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) {
-      console.warn(e);
-    }
-    return generateDefaultSchedule(selectedWeek);
-  });
-
-  // Reload schedule whenever week changes
+  // Sync grade tab when activeSubject changes
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(`gdtc_schedule_w${selectedWeek}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setWeeklyScheduleRows(parsed);
-          return;
-        }
-      }
-    } catch (e) {
-      console.warn(e);
+    const cfg = SUBJECTS_MAP[activeSubject];
+    if (!cfg.grades.includes(selectedGradeTab)) {
+      setSelectedGradeTab(cfg.defaultGrade);
     }
-    setWeeklyScheduleRows(generateDefaultSchedule(selectedWeek));
-  }, [selectedWeek]);
+  }, [activeSubject, selectedGradeTab]);
+
+  const customDateRange =
+    selectedWeek === 16
+      ? 'Từ ngày 21/12/2026 đến ngày 25/12/2026'
+      : selectedWeek === 9
+      ? 'Từ ngày 02-06 tháng 11 năm 2026'
+      : `Tuần học thứ ${selectedWeek} · Năm học ${schoolSettings.schoolYear || '2026 - 2027'}`;
+
+  const customApprovalDate =
+    selectedWeek === 16
+      ? 'Thứ ba, ngày 22 tháng 12 năm 2026'
+      : selectedWeek === 9
+      ? 'Vệ Giang, ngày 06 tháng 11 năm 2026'
+      : 'Vệ Giang, ngày 13 tháng 11 năm 2026';
+
+  const scheduleStorageKey = `smartplan_schedule_${activeSubject}_w${selectedWeek}`;
+  const plansStorageKey = `smartplan_plans_${activeSubject}_w${selectedWeek}`;
+
+  const [weeklyScheduleRows, setWeeklyScheduleRows] = useState<WeeklyMasterScheduleRow[]>(() =>
+    buildSubjectWeeklySchedule(activeSubject, selectedWeek)
+  );
+
+  const [plansByGrade, setPlansByGrade] = useState<MasterPlanItem[]>([]);
 
   // Modals & Direct Edit State
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
@@ -171,153 +133,101 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   const [isDirectEditMode, setIsDirectEditMode] = useState<boolean>(false);
   const filePlanInputRef = useRef<HTMLInputElement>(null);
 
-  // Plans state for all 3 grades
-  const [plansByGrade, setPlansByGrade] = useState<MasterPlanItem[]>([]);
-  const [selectedGradeTab, setSelectedGradeTab] = useState<1 | 3 | 5>(1);
+  const totalTableCols =
+    2 + (tableConfig.showContentCol ? 1 : 0) + (tableConfig.showDurationCol ? 1 : 0);
 
-  // Helper to build authentic baseline plan
-  const buildAuthenticPlan = (g: 1 | 3 | 5, pNum: number): MasterPlanItem => {
-    const rule = getCurriculumRule(g, pNum, selectedWeek);
-    const warmupImg = resolveAccurateGameImage(rule.warmupGame, g, 'tro_choi_kd', images);
-    const practiceImg = resolveAccurateGameImage(rule.practiceGame, g, 'tro_choi_vd', images);
-    const movement = resolveAccurateMovement('', rule.movementName, g, images);
-
-    const rows = createBalanced7LessonRows(g, rule.cleanTitle, images, rule.warmupGame, rule.practiceGame);
-
-    rows[0] = {
-      ...rows[0],
-      content: `1. HOẠT ĐỘNG MỞ ĐẦU\n1.1. Nhận lớp: Kiểm tra sĩ số, trang phục, sức khỏe.\n1.2. Khởi động: Xoay cổ tay, cổ chân, vai, cánh tay, hông, gối, ép dọc, ép ngang.\n1.3. Trò chơi bổ trợ khởi động: "${rule.warmupGame}".`,
-      gv: `- GV tập trung lớp, thăm hỏi tình hình sức khỏe học sinh; kiểm tra trang phục giày tập đúng quy định.\n- Phổ biến mục tiêu, yêu cầu cần đạt của bài học một cách ngắn gọn, truyền cảm hứng.\n- Hướng dẫn cán sự điều khiển khởi động xoay kỹ các khớp theo nhạc hoặc nhịp hô dứt khoát.\n- Tổ chức trò chơi bổ trợ khởi động "${rule.warmupGame}" tạo không khí vui tươi, hào hứng trước khi vào bài mới; quan sát bao quát và nhắc nhở tinh thần tập trung.`,
-      hs: `- Cán sự tập hợp lớp thành 4 hàng ngang, điểm số, chỉnh đốn hàng ngũ và báo cáo sĩ số cho GV.\n- Học sinh lắng nghe phổ biến, ghi nhớ yêu cầu tiết học.\n- Thực hiện xoay kỹ các khớp theo nhịp đếm của cán sự lớp, khởi động tích cực, đúng biên độ.\n- Hào hứng tham gia trò chơi khởi động "${rule.warmupGame}", chấp hành nghiêm túc hiệu lệnh của giáo viên.`,
-      contentImgUrl: warmupImg.url,
-      contentImgTitle: warmupImg.title
-    };
-
-    rows[1] = {
-      ...rows[1],
-      content: `2. HOẠT ĐỘNG HÌNH THÀNH KIẾN THỨC MỚI\n2.1. Khám phá & Làm quen động tác:\n* Học ${rule.movementName}:\n${movement.movementSteps}`,
-      gv: movement.gvExplanation,
-      hs: movement.hsTask,
-      contentImgUrl: movement.imgUrl,
-      contentImgTitle: movement.imgTitle
-    };
-
-    return {
-      id: `plan_k${g}_t${pNum}_w${selectedWeek}`,
-      week: selectedWeek,
-      grade: g,
-      lessonNum: pNum,
-      topic: rule.topic,
-      title: `${rule.cleanTitle} (Tiết ${pNum % 2 === 1 ? 1 : 2})`,
-      rows,
-      specialCompetencies: {
-        healthCare: `Biết chuẩn bị trang phục gọn gàng, vệ sinh sân tập, đảm bảo an toàn trước và trong khi tập luyện ${rule.movementName}.`,
-        basicMovement: `Biết và thực hiện được kỹ thuật ${rule.movementName} đúng tư thế, biên độ và nhịp đếm.`,
-        sportsCompetency: `Biết tham gia chơi trò chơi bổ trợ "${rule.warmupGame}" và trò chơi vận động "${rule.practiceGame}" đúng luật, nhiệt tình.`,
-        disabledStudents: `Đối với học sinh khuyết tật: giảm nhẹ biên độ vận động ${rule.movementName}, cho phép tập ở tư thế tự nhiên hoặc hỗ trợ bạn làm trọng tài trò chơi.`
-      },
-      generalCompetencies: {
-        selfControl: 'Tự giác thực hiện nhiệm vụ tập luyện cá nhân và phối hợp nhóm.',
-        communication: 'Biết chia sẻ, hướng dẫn bạn cùng tiến bộ.',
-        problemSolving: 'Biết xử lí tình huống đơn giản trong trò chơi vận động.',
-        disabledStudents: 'Giảm nhẹ các yêu cầu về năng lực chung. Tuỳ tình hình tiến bộ của HS mà GV linh hoạt áp dụng với tinh thần học hoà nhập.'
-      },
-      qualities: {
-        patriotism: 'Yêu nước, tự hào về truyền thống rèn luyện thân thể bảo vệ Tổ quốc.',
-        kindness: 'Nhân ái, yêu thương và tương trợ, giúp đỡ bạn bè trong học tập.',
-        diligence: 'Chăm chỉ, tích cực tham gia các hoạt động tập luyện và giữ gìn dụng cụ.',
-        honesty: 'Trung thực, thật thà trong chơi trò chơi và tự giác đánh giá kết quả.',
-        responsibility: 'Trách nhiệm, có ý thức giữ gìn vệ sinh sân bãi, cất đặt dụng cụ gọn gàng.'
-      },
-      integrations: {
-        digitalSkill: 'Mã 4.1TC1a',
-        digitalDescription: 'Học sinh biết sử dụng thiết bị số an toàn khi quan sát học liệu số và AI phân tích tư thế.',
-        lifeSkills: 'Rèn luyện tính kỷ luật, tác phong nhanh nhẹn và tinh thần đoàn kết.',
-        environmentalEducation: 'Giữ vệ sinh sân bãi sạch sẽ, không xả rác bừa bãi, bảo quản dụng cụ tập luyện.'
-      },
-      signatures: {
-        locationDate: customApprovalDate,
-        bgh: schoolSettings.approverPrincipal || 'Võ Thị Thuận',
-        headTeacher: schoolSettings.approverHead || 'Bùi Ngọc Lâm',
-        teacher: schoolSettings.teacherName || 'Lê Quốc Hưng'
-      },
-      locationEquipment: {
-        location: 'Sân trường bằng phẳng, sạch sẽ, thoáng mát và đảm bảo an toàn tập luyện.',
-        equipmentGv: 'Còi, tranh ảnh kỹ thuật SGK, thiết bị số trình chiếu, dụng cụ tập luyện chuẩn.',
-        equipmentHs: 'Trang phục thể thao gọn gàng, giày tập, gậy thể dục (Khối 5).'
-      }
-    };
-  };
-
-  // Rebuild plans when week or schedule changes
+  // Load or generate schedule whenever activeSubject or selectedWeek changes
   useEffect(() => {
-    const list: MasterPlanItem[] = [
-      buildAuthenticPlan(1, 19),
-      buildAuthenticPlan(1, 20),
-      buildAuthenticPlan(3, 19),
-      buildAuthenticPlan(3, 20),
-      buildAuthenticPlan(5, 19),
-      buildAuthenticPlan(5, 20),
-      buildAuthenticPlan(5, 21),
-    ];
+    try {
+      const saved = localStorage.getItem(scheduleStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setWeeklyScheduleRows(parsed);
+          return;
+        }
+      }
+    } catch {
+      // fallback to generated schedule
+    }
+    setWeeklyScheduleRows(buildSubjectWeeklySchedule(activeSubject, selectedWeek));
+  }, [activeSubject, selectedWeek, scheduleStorageKey]);
+
+  // Load or build subject plans for every grade of activeSubject
+  useEffect(() => {
+    const cfg = SUBJECTS_MAP[activeSubject];
+    const baselineList: MasterPlanItem[] = cfg.grades.map((g) =>
+      buildSubjectMasterPlan(activeSubject, g, selectedWeek, schoolSettings, customApprovalDate, 0)
+    );
+
+    if (currentMasterPlan && currentMasterPlan.subject === activeSubject) {
+      const matchIdx = baselineList.findIndex((p) => p.grade === currentMasterPlan.grade);
+      if (matchIdx >= 0 && currentMasterPlan.rows && currentMasterPlan.rows.length > 0) {
+        baselineList[matchIdx] = {
+          ...baselineList[matchIdx],
+          ...currentMasterPlan,
+          rows: currentMasterPlan.rows,
+        };
+      }
+    }
 
     try {
-      const savedPlans = localStorage.getItem(`gdtc_plans_w${selectedWeek}`);
+      const savedPlans = localStorage.getItem(plansStorageKey);
       if (savedPlans) {
         const parsed = JSON.parse(savedPlans);
         if (Array.isArray(parsed) && parsed.length > 0) {
           parsed.forEach((sp: MasterPlanItem) => {
-            const matchIdx = list.findIndex((p) => p.grade === sp.grade && p.lessonNum === sp.lessonNum);
-            if (matchIdx >= 0) {
-              list[matchIdx] = {
-                ...list[matchIdx],
+            const matchIdx = baselineList.findIndex((p) => p.grade === sp.grade);
+            if (matchIdx >= 0 && sp.rows && sp.rows.length > 0) {
+              baselineList[matchIdx] = {
+                ...baselineList[matchIdx],
                 ...sp,
-                rows: sp.rows && sp.rows.length > 0 ? sp.rows : list[matchIdx].rows
+                rows: sp.rows,
               };
             }
           });
         }
       }
-    } catch (e) {
-      console.warn(e);
+    } catch {
+      // ignore storage errors
     }
 
-    setPlansByGrade(list);
-  }, [selectedWeek, weeklyScheduleRows]);
+    setPlansByGrade(baselineList);
+  }, [activeSubject, selectedWeek, plansStorageKey, schoolSettings, customApprovalDate, currentMasterPlan]);
 
-  // Compute curriculum audit across all 3 grades
-  const auditReport: AuditReport = useMemo(() => {
-    return auditCurriculumSync(plansByGrade, weeklyScheduleRows, selectedWeek);
-  }, [plansByGrade, weeklyScheduleRows, selectedWeek]);
+  const auditReport: SubjectAuditReport = useMemo(() => {
+    return auditSubjectCurriculumSync(activeSubject, plansByGrade, weeklyScheduleRows, selectedWeek);
+  }, [activeSubject, plansByGrade, weeklyScheduleRows, selectedWeek]);
 
-  // Auto-sync 100% curriculum
   const handleAutoSyncAllCurriculum = () => {
-    const result = autoSyncCurriculumAndPlans(plansByGrade, weeklyScheduleRows, selectedWeek, images);
-    setWeeklyScheduleRows(result.updatedScheduleRows);
-    setPlansByGrade(result.updatedPlans);
+    const cfg = SUBJECTS_MAP[activeSubject];
+    const syncedSchedule = buildSubjectWeeklySchedule(activeSubject, selectedWeek);
+    const syncedPlans = cfg.grades.map((g) =>
+      buildSubjectMasterPlan(activeSubject, g, selectedWeek, schoolSettings, customApprovalDate, 0)
+    );
+
+    setWeeklyScheduleRows(syncedSchedule);
+    setPlansByGrade(syncedPlans);
 
     try {
-      localStorage.setItem(`gdtc_schedule_w${selectedWeek}`, JSON.stringify(result.updatedScheduleRows));
-      localStorage.setItem(`gdtc_plans_w${selectedWeek}`, JSON.stringify(result.updatedPlans));
-      setAppStateDB(`gdtc_schedule_w${selectedWeek}`, result.updatedScheduleRows);
-      setAppStateDB(`gdtc_plans_w${selectedWeek}`, result.updatedPlans);
-    } catch (e) {
-      console.warn(e);
+      localStorage.setItem(scheduleStorageKey, JSON.stringify(syncedSchedule));
+      localStorage.setItem(plansStorageKey, JSON.stringify(syncedPlans));
+      setAppStateDB(scheduleStorageKey, syncedSchedule);
+      setAppStateDB(plansStorageKey, syncedPlans);
+    } catch {
+      // ignore
     }
 
     if (onUpdateMasterPlanItem) {
-      setTimeout(() => {
-        result.updatedPlans.forEach((p) => {
-          onUpdateMasterPlanItem(`k${p.grade}_t${p.lessonNum}`, p);
-        });
-      }, 0);
+      syncedPlans.forEach((p) => {
+        onUpdateMasterPlanItem(`${activeSubject}_k${p.grade}_t${p.lessonNum}`, p);
+      });
     }
 
-    showToast('✨ Đã đồng bộ 100% Tên bài TKB & Giáo án, Động tác Cột 1, Trò chơi và Năng lực giảm tải cho HS khuyết tật chuẩn SGK!');
+    showToast(`Đã đồng bộ 100% Lịch báo giảng & Giáo án chuẩn SGK ${cfg.name} (Khối ${cfg.grades.join(', ')})!`);
     setIsAuditModalOpen(false);
   };
 
-  // Upload & Parse Weekly Plan File (.docx, .pdf, text, table)
   const handleFileUploadWeeklyPlan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -334,18 +244,16 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
       parseAndApplyWeeklyPlan(rawText);
       setIsUploadPlanModalOpen(false);
-      showToast(`Đã nạp thành công kế hoạch tuần từ file "${file.name}"!`);
+      showToast(`Đã nạp kế hoạch tuần môn ${subjectCfg.name} từ file "${file.name}"!`);
     } catch (err) {
       console.error(err);
       showToast('Có lỗi khi đọc file kế hoạch. Vui lòng kiểm tra định dạng.');
     }
   };
 
-  // Parse Table Text & apply to weeklyScheduleRows and plans
   const parseAndApplyWeeklyPlan = (content: string) => {
     const rows: WeeklyMasterScheduleRow[] = [...weeklyScheduleRows];
 
-    // Try HTML table parsing
     if (content.includes('<tr') || content.includes('<table')) {
       const doc = new DOMParser().parseFromString(content, 'text/html');
       const trs = doc.querySelectorAll('tr');
@@ -369,21 +277,25 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           if (rowPointer < rows.length) {
             const periodMatch = cells[1].match(/\d+/);
             const pNum = periodMatch ? parseInt(periodMatch[0], 10) : rows[rowPointer].period;
-            const classText = cells[2] || rows[rowPointer].classRoom;
+            const classText = cells[2] || rows[rowPointer].classRoom || '';
             const titleText = cells[3] || rows[rowPointer].lessonTitle;
             const ppctMatch = cells.length > 4 ? cells[4].match(/\d+/) : null;
             const ppctNum = ppctMatch ? parseInt(ppctMatch[0], 10) : rows[rowPointer].ppct;
             const integText = cells.length > 5 ? cells[5] : '';
             const equipText = cells.length > 6 ? cells[6] : rows[rowPointer].equipment;
 
-            const g: 1 | 3 | 5 = classText.includes('1') ? 1 : classText.includes('3') ? 3 : 5;
+            const gradeDigitMatch = classText.match(/[1-5]/);
+            const detectedGrade = (gradeDigitMatch ? Number(gradeDigitMatch[0]) : subjectCfg.defaultGrade) as PrimaryGrade;
 
             rows[rowPointer] = {
+              ...rows[rowPointer],
+              subject: activeSubject,
               dayOfWeek: currentDay,
               session: currentSession,
               period: pNum,
               classRoom: classText,
-              grade: g,
+              className: classText,
+              grade: detectedGrade,
               lessonTitle: titleText,
               ppct: ppctNum,
               integrationNotes: integText || rows[rowPointer].integrationNotes,
@@ -395,17 +307,15 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       });
     }
 
-    // Save immediately to persistent storage
     setWeeklyScheduleRows(rows);
     try {
-      localStorage.setItem(`gdtc_schedule_w${selectedWeek}`, JSON.stringify(rows));
-      setAppStateDB(`gdtc_schedule_w${selectedWeek}`, rows);
-    } catch (e) {
-      console.warn(e);
+      localStorage.setItem(scheduleStorageKey, JSON.stringify(rows));
+      setAppStateDB(scheduleStorageKey, rows);
+    } catch {
+      // ignore
     }
   };
 
-  // Direct Inline Edit of Lesson Row
   const handleUpdateActiveRow = (rowIdx: number, field: keyof LessonRow, val: string) => {
     setPlansByGrade((prev) => {
       const copy = [...prev];
@@ -421,9 +331,9 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           rows: rowsCopy
         };
         try {
-          localStorage.setItem(`gdtc_plans_w${selectedWeek}`, JSON.stringify(copy));
-        } catch (e) {
-          console.warn(e);
+          localStorage.setItem(plansStorageKey, JSON.stringify(copy));
+        } catch {
+          // ignore
         }
       }
       return copy;
@@ -434,41 +344,46 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
     window.print();
   };
 
+  const handleExportWord = () => {
+    const safeName = `KHDH_${activeSubject}_Tuan_${selectedWeek}_Khoi_${selectedGradeTab}.doc`;
+    exportWordDocument('export-print-document-area', safeName);
+    showToast(`Đã xuất file Word "${safeName}" thành công!`);
+  };
+
   const activePlan = plansByGrade.find((p) => p.grade === selectedGradeTab) || plansByGrade[0];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Top Banner & Control Center */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4 no-print">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Printer className="w-5 h-5 text-blue-600" />
-              6. Xem Trước & In Toàn Bộ Kế Hoạch Dạy Học 3 Khối (K1, K3, K5)
+              <Printer className={`w-5 h-5 ${subjectCfg.accentText}`} />
+              6. Xem Trước & In Kế Hoạch Dạy Học · {subjectCfg.name} (Khối {subjectCfg.grades.join(', ')})
             </h2>
             <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 text-xs font-bold rounded-lg flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" /> Đồng bộ SGK: {auditReport.overallSyncRate}%
             </span>
           </div>
           <p className="text-xs text-slate-500">
-            Tự động đồng bộ chuẩn sách giáo khoa Kết nối tri thức: 100% đúng trò chơi khởi động, trò chơi vận động và hình ảnh SGK.
+            Đồng bộ theo mẫu 2 cột chuẩn CV 2345 (không có cột sơ đồ và thời lượng mặc định) và cho phép tùy chọn linh hoạt số cột khi in hoặc xuất Word.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Week Selector */}
           <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
-            <Calendar className="w-3.5 h-3.5 text-blue-600" />
+            <Calendar className={`w-3.5 h-3.5 ${subjectCfg.accentText}`} />
             <select
               value={selectedWeek}
               onChange={(e) => {
                 const w = Number(e.target.value);
                 setSelectedWeek(w);
                 try {
-                  localStorage.setItem('gdtc_active_week', String(w));
-                  setAppStateDB('gdtc_active_week', w);
-                } catch (err) {
-                  console.warn(err);
+                  localStorage.setItem(`smartplan_week_${activeSubject}`, String(w));
+                  setAppStateDB(`smartplan_week_${activeSubject}`, w);
+                } catch {
+                  // ignore
                 }
               }}
               className="text-xs font-bold bg-transparent text-slate-800 focus:outline-hidden"
@@ -481,289 +396,504 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
           <button
             onClick={() => setIsAuditModalOpen(true)}
-            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap"
           >
-            <ShieldCheck className="w-4 h-4" /> Rà Soát & Đối Chiếu Chuẩn SGK
+            <ShieldCheck className="w-4 h-4" /> Rà Soát Chuẩn SGK
           </button>
 
           <button
             onClick={handleAutoSyncAllCurriculum}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
+            className={`px-3.5 py-2 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap`}
           >
-            <RefreshCw className="w-4 h-4" /> Đồng Bộ 100% Cả 3 Khối
+            <RefreshCw className="w-4 h-4" /> Đồng Bộ Tất Cả Khối
+          </button>
+
+          <button
+            onClick={handleExportWord}
+            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+          >
+            <Download className="w-4 h-4" /> Xuất Word (.doc)
           </button>
 
           <button
             onClick={handlePrint}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap"
           >
-            <Printer className="w-4 h-4" /> In / Lưu PDF Trực Tiếp
+            <Printer className="w-4 h-4" /> In / Lưu PDF
           </button>
         </div>
       </div>
 
+      {/* Flexible Column Layout Selector */}
+      <ColumnLayoutSelector
+        config={tableConfig}
+        onChange={onChangeTableConfig}
+        activeSubject={activeSubject}
+      />
+
       {/* Grade Selector Tabs for Preview */}
-      <div className="flex space-x-2 border-b border-slate-200 pb-2 no-print">
-        <button
-          onClick={() => setSelectedGradeTab(1)}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-            selectedGradeTab === 1
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <BookOpen className="w-3.5 h-3.5" /> Khối 1 (Tiết 19, 20)
-        </button>
-        <button
-          onClick={() => setSelectedGradeTab(3)}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-            selectedGradeTab === 3
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <BookOpen className="w-3.5 h-3.5" /> Khối 3 (Tiết 19, 20)
-        </button>
-        <button
-          onClick={() => setSelectedGradeTab(5)}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-            selectedGradeTab === 5
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <BookOpen className="w-3.5 h-3.5" /> Khối 5 (Tiết 19, 20, 21)
-        </button>
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 no-print">
+        {subjectCfg.grades.map((g) => {
+          const planForGrade = plansByGrade.find((p) => p.grade === g);
+          return (
+            <button
+              key={g}
+              onClick={() => setSelectedGradeTab(g)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
+                selectedGradeTab === g
+                  ? `${subjectCfg.accentBg} text-white shadow-xs`
+                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Khối {g} {planForGrade ? `(Tiết ${planForGrade.lessonNum})` : ''}
+            </button>
+          );
+        })}
       </div>
 
-      {/* PAGE 1: 16-PERIOD MASTER TIMETABLE SCHEDULE WITH UPLOAD BAR */}
-      <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-5">
-        <div className="text-center space-y-1">
-          <p className="text-xs uppercase font-semibold text-slate-500">TRƯỜNG TIỂU HỌC NGHĨA HIỆP - TỔ CHUYÊN MÔN TIỂU HỌC</p>
-          <h3 className="font-extrabold text-base text-slate-900 uppercase">
-            KẾ HOẠCH DẠY HỌC MÔN GIÁO DỤC THỂ CHẤT - TUẦN {selectedWeek}
-          </h3>
-          <p className="text-xs text-slate-600 italic">({customDateRange})</p>
-        </div>
-
-        {/* Action Header Card with Upload Weekly Plan & Audit Buttons */}
-        <div className="bg-blue-50/70 border border-blue-200 p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3 no-print">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
-            <span className="font-bold text-slate-800 text-xs">
-              Bảng 16 Tiết Giảng Dạy Tuần {selectedWeek} (Khối 1, 3, 5): Tự động đồng bộ với giáo án 3 khối
+      {/* Printable & Exportable Document Wrapper */}
+      <div id="export-print-document-area" className="space-y-6">
+        {/* PAGE 1: MASTER TIMETABLE SCHEDULE */}
+        <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-800 border-b border-slate-900 pb-1.5">
+            <span className="uppercase">{schoolSettings.schoolName || 'TRƯỜNG TH&THCS NGHĨA HIỆP'}</span>
+            <span className="uppercase">
+              KẾ HOẠCH BÀI DẠY {subjectCfg.fullOfficialName} TUẦN {selectedWeek}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <input
-              type="file"
-              ref={filePlanInputRef}
-              onChange={handleFileUploadWeeklyPlan}
-              accept=".docx,.pdf,.txt,.html"
-              className="hidden"
-            />
-            <button
-              onClick={() => setIsUploadPlanModalOpen(true)}
-              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
-            >
-              <Upload className="w-3.5 h-3.5" /> Nạp File Kế Hoạch Tuần & Tích Hợp
-            </button>
-            <button
-              onClick={() => setIsAuditModalOpen(true)}
-              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
-            >
-              <BookOpen className="w-3.5 h-3.5" /> Rà Soát & Đối Chiếu PPCT 3 Khối
-            </button>
+          <div className="text-center space-y-1">
+            <h3 className="font-extrabold text-base text-slate-900 uppercase">
+              KẾ HOẠCH GIẢNG DẠY {subjectCfg.fullOfficialName}
+            </h3>
+            <p className="text-xs text-slate-700 italic">({customDateRange})</p>
           </div>
-        </div>
 
-        {/* 7-Column Master Schedule Table */}
-        <div className="overflow-x-auto border border-slate-300 rounded-lg">
-          <table className="w-full text-xs text-left border-collapse">
-            <thead className="bg-slate-100 text-slate-800 font-bold uppercase text-center border-b border-slate-300">
-              <tr>
-                <th className="p-2.5 border-r border-slate-300 w-24">Thứ</th>
-                <th className="p-2.5 border-r border-slate-300 w-16">Tiết</th>
-                <th className="p-2.5 border-r border-slate-300 w-16">Lớp</th>
-                <th className="p-2.5 border-r border-slate-300">Bài Học</th>
-                <th className="p-2.5 border-r border-slate-300 w-16">PPCT</th>
-                <th className="p-2.5 border-r border-slate-300 w-2/5">Nội Dung Tích Hợp / Điều Chỉnh</th>
-                <th className="p-2.5 w-28">ĐDDH</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {weeklyScheduleRows.map((row, idx) => (
-                <tr key={idx} className="hover:bg-slate-50">
-                  <td className="p-2.5 border-r border-slate-300 font-semibold text-slate-800 text-center">
-                    {row.dayOfWeek} – {row.session}
-                  </td>
-                  <td className="p-2.5 border-r border-slate-300 text-center font-bold">{row.period}</td>
-                  <td className="p-2.5 border-r border-slate-300 text-center font-bold text-blue-700">{row.classRoom}</td>
-                  <td className="p-2.5 border-r border-slate-300 font-medium text-slate-900">{row.lessonTitle}</td>
-                  <td className="p-2.5 border-r border-slate-300 text-center font-bold text-indigo-700">{row.ppct}</td>
-                  <td className="p-2.5 border-r border-slate-300 text-slate-700 whitespace-pre-line leading-relaxed">
-                    {row.integrationNotes}
-                  </td>
-                  <td className="p-2.5 text-center text-slate-600 text-[11px]">{row.equipment}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* PAGE 2: DETAILED LESSON PLAN WITH INLINE DIRECT EDITING */}
-      {activePlan && (
-        <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-6">
-          <div className="flex justify-between items-start border-b border-slate-200 pb-4">
-            <div>
-              <p className="text-xs uppercase font-semibold text-slate-500">{schoolSettings.schoolName || 'TRƯỜNG TIỂU HỌC NGHĨA HIỆP'}</p>
-              <h3 className="font-extrabold text-base text-slate-900 uppercase mt-1">
-                KẾ HOẠCH BÀI DẠY KHỐI {activePlan.grade} · TIẾT {activePlan.lessonNum} (TUẦN {selectedWeek})
-              </h3>
-              <p className="text-xs text-blue-700 font-bold mt-0.5">{cleanTopicForDisplay(activePlan.topic, activePlan.grade)}</p>
-              <h4 className="text-sm font-extrabold text-slate-800 uppercase mt-1">{cleanLessonTitleForHeader(activePlan.title)}</h4>
+          <div className={`${subjectCfg.accentSoftBg} border ${subjectCfg.accentBorder} p-3.5 rounded-xl flex flex-wrap items-center justify-between gap-3 no-print`}>
+            <div className="flex items-center gap-2">
+              <span className={`w-2.5 h-2.5 rounded-full ${subjectCfg.accentBg}`}></span>
+              <span className="font-bold text-slate-800 text-xs">
+                Lịch Báo Giảng Tuần {selectedWeek} · Môn {subjectCfg.name} ({weeklyScheduleRows.length} tiết dạy trên các khối {subjectCfg.grades.join(', ')})
+              </span>
             </div>
-            <div className="text-right text-xs text-slate-500 space-y-2">
-              <div>
-                <p>Giáo viên: <span className="font-bold text-slate-800">{schoolSettings.teacherName || 'LÊ QUỐC HƯNG'}</span></p>
-                <p>{customApprovalDate}</p>
-              </div>
 
-              {/* Direct Inline Edit Button */}
-              <div className="no-print">
-                <button
-                  onClick={() => setIsDirectEditMode(!isDirectEditMode)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs ${
-                    isDirectEditMode
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
-                  }`}
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  {isDirectEditMode ? 'Đang Chỉnh Sửa Trực Tiếp (Tự động lưu)' : 'Sửa Trực Tiếp Giáo Án'}
-                </button>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="file"
+                ref={filePlanInputRef}
+                onChange={handleFileUploadWeeklyPlan}
+                accept=".docx,.pdf,.txt,.html"
+                className="hidden"
+              />
+              <button
+                onClick={() => setIsUploadPlanModalOpen(true)}
+                className={`px-3.5 py-1.5 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap`}
+              >
+                <Upload className="w-3.5 h-3.5" /> Nạp File Kế Hoạch Tuần
+              </button>
+              <button
+                onClick={() => setIsAuditModalOpen(true)}
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5" /> Đối Chiếu PPCT
+              </button>
             </div>
           </div>
 
-          {/* I. YÊU CẦU CẦN ĐẠT */}
-          <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
-            <h4 className="font-extrabold uppercase text-slate-900 text-xs border-b border-slate-300 pb-1 flex items-center justify-between">
-              <span>I. YÊU CẦU CẦN ĐẠT</span>
-              {isDirectEditMode && <span className="text-amber-700 font-normal lowercase">(chế độ chỉnh sửa trực tiếp)</span>}
-            </h4>
-            <div className="space-y-1.5 text-slate-700 leading-relaxed">
-              <p><strong>1. Năng lực đặc thù:</strong> {activePlan.specialCompetencies?.basicMovement} {activePlan.specialCompetencies?.sportsCompetency}</p>
-              <p><strong>* Giảm tải cho HS khuyết tật:</strong> <span className="text-emerald-700 font-medium">{activePlan.specialCompetencies?.disabledStudents}</span></p>
-              <p><strong>2. Năng lực chung:</strong> {activePlan.generalCompetencies?.selfControl} {activePlan.generalCompetencies?.communication}</p>
-              <p><strong>3. Phẩm chất:</strong> {activePlan.qualities?.patriotism} {activePlan.qualities?.diligence} {activePlan.qualities?.responsibility}</p>
-              <p><strong>4. Nội dung tích hợp:</strong> {activePlan.integrations?.digitalDescription} ({activePlan.integrations?.digitalSkill}) - {activePlan.integrations?.lifeSkills} - {activePlan.integrations?.environmentalEducation}</p>
-            </div>
-          </div>
-
-          {/* 4-COLUMN LESSON ACTIVITIES TABLE */}
-          <div className="overflow-x-auto border border-slate-300 rounded-lg">
+          <div className="overflow-x-auto border border-slate-900">
             <table className="w-full text-xs text-left border-collapse">
-              <thead className="bg-slate-100 text-slate-800 font-bold uppercase text-center border-b border-slate-300">
+              <thead className="bg-slate-50 text-slate-900 font-bold text-center border-b border-slate-900">
                 <tr>
-                  <th className="p-3 w-1/4 border-r border-slate-300">1. Nội Dung / Kỹ Thuật Động Tác</th>
-                  <th className="p-3 w-20 text-center border-r border-slate-300">2. LVĐ</th>
-                  <th className="p-3 w-1/3 border-r border-slate-300">3. Hoạt Động Của Giáo Viên</th>
-                  <th className="p-3 w-1/3">4. Hoạt Động Của Học Sinh / Sơ Đồ</th>
+                  <th className="p-2 border-r border-slate-900 w-24">Thứ</th>
+                  <th className="p-2 border-r border-slate-900 w-14">Tiết</th>
+                  <th className="p-2 border-r border-slate-900 w-16">Lớp</th>
+                  <th className="p-2 border-r border-slate-900">Bài học</th>
+                  <th className="p-2 border-r border-slate-900 w-16">PPCT</th>
+                  <th className="p-2 border-r border-slate-900 w-1/3">ND Tích hợp/điều chỉnh</th>
+                  <th className="p-2 w-36">ĐDDH</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
-                {activePlan.rows.map((row, idx) => (
+              <tbody className="divide-y divide-slate-900">
+                {weeklyScheduleRows.map((row, idx) => (
                   <tr key={idx} className="hover:bg-slate-50/50">
-                    {/* Column 1 */}
-                    <td className="p-3 border-r border-slate-300 align-top font-medium text-slate-800 whitespace-pre-line leading-relaxed">
-                      {isDirectEditMode ? (
-                        <textarea
-                          rows={4}
-                          value={row.content}
-                          onChange={(e) => handleUpdateActiveRow(idx, 'content', e.target.value)}
-                          className="w-full p-2 border border-slate-300 rounded-lg text-xs font-medium bg-white"
-                        />
-                      ) : (
-                        row.content
-                      )}
-
-                      {row.contentImgUrl && (
-                        <div className="mt-2.5 p-1.5 bg-white border border-slate-200 rounded-xl inline-block shadow-2xs">
-                          <img src={row.contentImgUrl} alt={row.contentImgTitle || ''} className="max-h-24 object-contain rounded-lg" />
-                          <span className="text-[10px] text-slate-500 block text-center mt-1 font-semibold">{row.contentImgTitle}</span>
-                        </div>
-                      )}
+                    <td className="p-2 border-r border-slate-900 font-semibold text-slate-900 text-center">
+                      {row.dayOfWeek} {row.session ? `Buổi ${row.session.toLowerCase()}` : ''}
                     </td>
-
-                    {/* Column 2 */}
-                    <td className="p-3 border-r border-slate-300 align-top text-center font-bold text-slate-700 whitespace-pre-line">
-                      {isDirectEditMode ? (
-                        <input
-                          type="text"
-                          value={row.lvd}
-                          onChange={(e) => handleUpdateActiveRow(idx, 'lvd', e.target.value)}
-                          className="w-full p-1 border border-slate-300 rounded text-center text-xs font-bold"
-                        />
-                      ) : (
-                        row.lvd
-                      )}
+                    <td className="p-2 border-r border-slate-900 text-center font-bold">{row.period}</td>
+                    <td className="p-2 border-r border-slate-900 text-center font-bold text-slate-900">
+                      {row.classRoom || row.className}
                     </td>
-
-                    {/* Column 3 */}
-                    <td className="p-3 border-r border-slate-300 align-top text-slate-700 whitespace-pre-line leading-relaxed">
-                      {isDirectEditMode ? (
-                        <textarea
-                          rows={5}
-                          value={row.gv}
-                          onChange={(e) => handleUpdateActiveRow(idx, 'gv', e.target.value)}
-                          className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
-                        />
-                      ) : (
-                        row.gv
-                      )}
+                    <td className="p-2 border-r border-slate-900 font-semibold text-slate-900">{row.lessonTitle}</td>
+                    <td className="p-2 border-r border-slate-900 text-center font-bold text-slate-900">
+                      (Tiết {row.ppct})
                     </td>
-
-                    {/* Column 4 */}
-                    <td className="p-3 align-top text-slate-700 whitespace-pre-line leading-relaxed">
-                      {isDirectEditMode ? (
-                        <textarea
-                          rows={5}
-                          value={row.hs}
-                          onChange={(e) => handleUpdateActiveRow(idx, 'hs', e.target.value)}
-                          className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
-                        />
-                      ) : (
-                        row.hs
-                      )}
-
-                      {row.hsImgUrl && (
-                        <div className="mt-2.5 p-1.5 bg-white border border-slate-200 rounded-xl inline-block shadow-2xs">
-                          <img src={row.hsImgUrl} alt={row.hsImgTitle || ''} className="max-h-24 object-contain rounded-lg" />
-                          <span className="text-[10px] text-slate-500 block text-center mt-1 font-semibold">{row.hsImgTitle}</span>
-                        </div>
-                      )}
+                    <td className="p-2 border-r border-slate-900 text-slate-800 whitespace-pre-line leading-relaxed">
+                      {row.integrationNotes}
                     </td>
+                    <td className="p-2 text-left text-slate-800 text-[11px] leading-relaxed">{row.equipment}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </div>
-      )}
 
-      {/* MODAL: NẠP FILE KẾ HOẠCH TUẦN & TÍCH HỢP */}
+        {/* PAGE 2: DETAILED LESSON PLAN MATCHING UPLOADED PDF TEMPLATE */}
+        {activePlan && (
+          <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+            {/* Running Page Header matching PDF */}
+            <div className="flex items-center justify-between text-xs font-bold text-slate-900 border-b border-slate-900 pb-1.5">
+              <span className="uppercase">{schoolSettings.schoolName || 'TRƯỜNG TH&THCS NGHĨA HIỆP'}</span>
+              <span className="uppercase">
+                KẾ HOẠCH BÀI DẠY {subjectCfg.fullOfficialName} TUẦN {selectedWeek}
+              </span>
+            </div>
+
+            {/* Week + Date Row + Inline Edit Button */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-900">
+              <span className="font-bold uppercase">TUẦN {selectedWeek}</span>
+              <div className="flex items-center gap-3">
+                <span className="font-semibold">{customApprovalDate}</span>
+                <button
+                  onClick={() => setIsDirectEditMode(!isDirectEditMode)}
+                  className={`no-print px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs ${
+                    isDirectEditMode
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
+                  }`}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  {isDirectEditMode ? 'Đang Sửa Trực Tiếp (Tự động lưu)' : 'Sửa Trực Tiếp Giáo Án'}
+                </button>
+              </div>
+            </div>
+
+            {/* Centered Official Title Block */}
+            <div className="text-center space-y-1">
+              <h3 className="font-extrabold text-sm text-slate-900 uppercase">
+                KẾ HOẠCH DẠY HỌC {subjectCfg.fullOfficialName} LỚP {activePlan.grade}
+              </h3>
+              <p className="text-xs font-bold text-slate-900 uppercase">{activePlan.topic}</p>
+              <h4 className="text-sm font-extrabold text-slate-900 uppercase">
+                {activePlan.title}
+              </h4>
+            </div>
+
+            {/* I. YÊU CẦU CẦN ĐẠT */}
+            <div className="space-y-1.5 text-xs text-slate-900 leading-relaxed">
+              <h4 className="font-extrabold uppercase text-slate-900">I. YÊU CẦU CẦN ĐẠT:</h4>
+              <div>
+                <p className="font-bold">1. Năng lực đặc thù</p>
+                <p>- {activePlan.specialCompetencies?.healthCare}</p>
+                <p>- {activePlan.specialCompetencies?.basicMovement}</p>
+                <p>- {activePlan.specialCompetencies?.sportsCompetency}</p>
+                {activePlan.specialCompetencies?.disabledStudents && (
+                  <p className="italic text-slate-700">
+                    * Học sinh khuyết tật: {activePlan.specialCompetencies.disabledStudents}
+                  </p>
+                )}
+              </div>
+              <div>
+                <p className="font-bold">2. Năng lực chung</p>
+                <p>- {activePlan.generalCompetencies?.selfControl}</p>
+                <p>- {activePlan.generalCompetencies?.communication}</p>
+                <p>- {activePlan.generalCompetencies?.problemSolving}</p>
+              </div>
+              <div>
+                <p className="font-bold">3. Phẩm chất</p>
+                <p>- {activePlan.qualities?.responsibility}</p>
+                <p>- {activePlan.qualities?.honesty}</p>
+                <p>- {activePlan.qualities?.kindness}</p>
+              </div>
+              <div>
+                <p className="font-bold">4. Tích hợp:</p>
+                <p>
+                  - {activePlan.integrations?.digitalSkill}: {activePlan.integrations?.digitalDescription}
+                </p>
+                {activePlan.integrations?.lifeSkills && <p>- {activePlan.integrations.lifeSkills}</p>}
+                {activePlan.integrations?.environmentalEducation && (
+                  <p>- {activePlan.integrations.environmentalEducation}</p>
+                )}
+              </div>
+            </div>
+
+            {/* II. ĐỒ DÙNG DẠY HỌC */}
+            <div className="space-y-1 text-xs text-slate-900 leading-relaxed">
+              <h4 className="font-extrabold uppercase text-slate-900">II. ĐỒ DÙNG DẠY HỌC:</h4>
+              <p>- GV: {activePlan.locationEquipment?.equipmentGv || subjectCfg.defaultEquipGv}</p>
+              <p>- HS: {activePlan.locationEquipment?.equipmentHs || subjectCfg.defaultEquipHs}</p>
+            </div>
+
+            {/* III. CÁC HOẠT ĐỘNG DẠY HỌC CHỦ YẾU (Flexible 2 / 3 / 4 Columns) */}
+            <div className="space-y-1.5">
+              <h4 className="font-extrabold uppercase text-slate-900 text-xs">
+                III. CÁC HOẠT ĐỘNG DẠY HỌC CHỦ YẾU:
+              </h4>
+              <div className="overflow-x-auto border border-slate-900">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead className="bg-slate-50 text-slate-900 font-bold text-center border-b border-slate-900">
+                    <tr>
+                      {tableConfig.showContentCol && (
+                        <th className="p-2.5 w-1/4 border-r border-slate-900">{subjectCfg.col1Label}</th>
+                      )}
+                      {tableConfig.showDurationCol && (
+                        <th className="p-2.5 w-24 text-center border-r border-slate-900">Thời lượng</th>
+                      )}
+                      <th
+                        className={`p-2.5 border-r border-slate-900 ${
+                          !tableConfig.showContentCol && !tableConfig.showDurationCol ? 'w-[55%]' : 'w-1/3'
+                        }`}
+                      >
+                        Hoạt động của giáo viên
+                      </th>
+                      <th
+                        className={`p-2.5 ${
+                          !tableConfig.showContentCol && !tableConfig.showDurationCol ? 'w-[45%]' : 'w-1/3'
+                        }`}
+                      >
+                        {tableConfig.showDiagramInHs
+                          ? 'Hoạt động của học sinh / Sơ đồ'
+                          : 'Hoạt động của học sinh'}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-900">
+                    {activePlan.rows.map((row, idx) => {
+                      const { title: headingTitle, subtitle: headingSubtitle } = parseRowHeading(
+                        row,
+                        !tableConfig.showDurationCol
+                      );
+
+                      return (
+                        <React.Fragment key={idx}>
+                          {/* Merged Activity Header Row when in 2-column mode (!showContentCol) */}
+                          {!tableConfig.showContentCol && (
+                            <tr className="bg-white">
+                              <td colSpan={totalTableCols} className="p-2.5 border-b border-slate-900 text-slate-900 leading-relaxed">
+                                {isDirectEditMode ? (
+                                  <div className="space-y-1.5">
+                                    <div className="flex flex-wrap gap-2">
+                                      <input
+                                        type="text"
+                                        value={row.content.split('\n')[0] || ''}
+                                        onChange={(e) => {
+                                          const rest = row.content.split('\n').slice(1).join('\n');
+                                          handleUpdateActiveRow(
+                                            idx,
+                                            'content',
+                                            rest ? `${e.target.value}\n${rest}` : e.target.value
+                                          );
+                                        }}
+                                        className="flex-1 min-w-[200px] px-2 py-1 border border-slate-300 rounded font-bold text-xs"
+                                      />
+                                      {!tableConfig.showDurationCol && (
+                                        <input
+                                          type="text"
+                                          value={row.lvd}
+                                          onChange={(e) => handleUpdateActiveRow(idx, 'lvd', e.target.value)}
+                                          className="w-24 px-2 py-1 border border-slate-300 rounded text-center font-semibold text-xs"
+                                        />
+                                      )}
+                                    </div>
+                                    <textarea
+                                      rows={2}
+                                      value={row.objective ?? headingSubtitle}
+                                      onChange={(e) => handleUpdateActiveRow(idx, 'objective', e.target.value)}
+                                      className="w-full px-2 py-1 border border-slate-300 rounded text-xs"
+                                      placeholder="Mục tiêu hoạt động..."
+                                    />
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <p className="font-bold text-slate-900">{headingTitle}</p>
+                                    {(row.objective || headingSubtitle) && (
+                                      <p className="text-slate-900 whitespace-pre-line">
+                                        - Mục tiêu: {row.objective || headingSubtitle}
+                                      </p>
+                                    )}
+                                    <p className="font-bold text-slate-900">- Cách tiến hành:</p>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+
+                          {/* Content Row */}
+                          <tr>
+                            {tableConfig.showContentCol && (
+                              <td className="p-2.5 border-r border-slate-900 align-top font-medium text-slate-900 whitespace-pre-line leading-relaxed">
+                                {isDirectEditMode ? (
+                                  <textarea
+                                    rows={4}
+                                    value={row.content}
+                                    onChange={(e) => handleUpdateActiveRow(idx, 'content', e.target.value)}
+                                    className="w-full p-2 border border-slate-300 rounded-lg text-xs font-medium bg-white"
+                                  />
+                                ) : (
+                                  row.content
+                                )}
+                                {tableConfig.showSgkImageInGv && row.contentImgUrl && (
+                                  <div className="mt-2 text-center">
+                                    {row.contentImgTitle && (
+                                      <p className="text-[11px] italic text-slate-800 mb-1">
+                                        {row.contentImgTitle}
+                                      </p>
+                                    )}
+                                    <img
+                                      src={row.contentImgUrl}
+                                      alt={row.contentImgTitle || ''}
+                                      referrerPolicy="no-referrer"
+                                      className="max-h-32 mx-auto object-contain rounded"
+                                    />
+                                  </div>
+                                )}
+                              </td>
+                            )}
+
+                            {tableConfig.showDurationCol && (
+                              <td className="p-2.5 border-r border-slate-900 align-top text-center font-bold text-slate-900 whitespace-pre-line">
+                                {isDirectEditMode ? (
+                                  <input
+                                    type="text"
+                                    value={row.lvd}
+                                    onChange={(e) => handleUpdateActiveRow(idx, 'lvd', e.target.value)}
+                                    className="w-full p-1 border border-slate-300 rounded text-center text-xs font-bold"
+                                  />
+                                ) : (
+                                  row.lvd
+                                )}
+                              </td>
+                            )}
+
+                            {/* Hoạt động của giáo viên */}
+                            <td className="p-2.5 border-r border-slate-900 align-top text-slate-900 whitespace-pre-line leading-relaxed">
+                              {isDirectEditMode ? (
+                                <textarea
+                                  rows={6}
+                                  value={row.gv}
+                                  onChange={(e) => handleUpdateActiveRow(idx, 'gv', e.target.value)}
+                                  className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                                />
+                              ) : (
+                                row.gv
+                              )}
+
+                              {!tableConfig.showContentCol && tableConfig.showSgkImageInGv && row.contentImgUrl && (
+                                <div className="mt-2.5 pt-2 border-t border-slate-200 text-center">
+                                  {row.contentImgTitle && (
+                                    <p className="text-[11px] italic text-slate-800 mb-1">
+                                      {row.contentImgTitle}
+                                    </p>
+                                  )}
+                                  <img
+                                    src={row.contentImgUrl}
+                                    alt={row.contentImgTitle || ''}
+                                    referrerPolicy="no-referrer"
+                                    className="max-h-36 mx-auto object-contain rounded"
+                                  />
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Hoạt động của học sinh */}
+                            <td className="p-2.5 align-top text-slate-900 whitespace-pre-line leading-relaxed">
+                              {isDirectEditMode ? (
+                                <textarea
+                                  rows={6}
+                                  value={row.hs}
+                                  onChange={(e) => handleUpdateActiveRow(idx, 'hs', e.target.value)}
+                                  className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                                />
+                              ) : (
+                                row.hs
+                              )}
+
+                              {tableConfig.showDiagramInHs && row.hsImgUrl && (
+                                <div className="mt-2.5 p-1.5 bg-white border border-slate-200 rounded-lg text-center">
+                                  <img
+                                    src={row.hsImgUrl}
+                                    alt={row.hsImgTitle || ''}
+                                    referrerPolicy="no-referrer"
+                                    className="max-h-28 mx-auto object-contain rounded"
+                                  />
+                                  {row.hsImgTitle && (
+                                    <span className="text-[10px] text-slate-600 block text-center mt-1 font-semibold">
+                                      {row.hsImgTitle}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* IV. ĐIỀU CHỈNH SAU BÀI DẠY (NẾU CÓ) & BORDERED SIGNATURE TABLE MATCHING PDF */}
+            <div className="pt-2 space-y-5 text-xs text-slate-900">
+              <div className="space-y-1.5">
+                <h4 className="font-extrabold uppercase text-slate-900">
+                  IV. ĐIỀU CHỈNH SAU BÀI DẠY (NẾU CÓ):
+                </h4>
+                {activePlan.postLessonAdjustment ? (
+                  <p className="text-slate-800 italic">{activePlan.postLessonAdjustment}</p>
+                ) : (
+                  <div className="space-y-2 text-slate-600 tracking-widest overflow-hidden">
+                    <p>....................................................................................................................................................</p>
+                    <p>....................................................................................................................................................</p>
+                    <p>....................................................................................................................................................</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Bordered 3-Column Approval Box matching Page 12 of uploaded PDF */}
+              <table className="w-full border-collapse border border-slate-900 text-center">
+                <tbody>
+                  <tr>
+                    <td className="w-1/3 border border-slate-900 p-3 align-top">
+                      <p className="font-bold uppercase text-slate-900">DUYỆT CỦA BGH</p>
+                      <p className="font-semibold text-slate-900 mt-14">
+                        {schoolSettings.approverPrincipal || 'Võ Thị Thuận'}
+                      </p>
+                    </td>
+                    <td className="w-1/3 border border-slate-900 p-3 align-top">
+                      <p className="font-bold uppercase text-slate-900">TỔ TRƯỞNG</p>
+                      <p className="font-semibold text-slate-900 mt-14">
+                        {schoolSettings.approverHead || 'Phạm Hồng Nhung'}
+                      </p>
+                    </td>
+                    <td className="w-1/3 border border-slate-900 p-3 align-top">
+                      <p className="font-bold uppercase text-slate-900">GVBM</p>
+                      <p className="font-semibold text-slate-900 mt-14">
+                        {schoolSettings.teacherName || 'Lê Quốc Hưng'}
+                      </p>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* MODAL: NẠP FILE KẾ HOẠCH TUẦN */}
       {isUploadPlanModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
           <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
-                <Upload className="w-5 h-5 text-blue-600" />
-                Nạp File Kế Hoạch Dạy Học Tuần & Tích Hợp (Word / Text)
+                <Upload className={`w-5 h-5 ${subjectCfg.accentText}`} />
+                Nạp File Kế Hoạch Tuần · {subjectCfg.name} (Word / Text)
               </h3>
-              <button onClick={() => setIsUploadPlanModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200">
+              <button
+                onClick={() => setIsUploadPlanModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -774,9 +904,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                 className="border-2 border-dashed border-blue-400 bg-blue-50/50 hover:bg-blue-50 rounded-2xl p-6 text-center cursor-pointer transition"
               >
                 <FileText className="w-10 h-10 text-blue-600 mx-auto mb-2" />
-                <h4 className="font-bold text-slate-800 text-sm">Nhấp để chọn File Kế hoạch Tuần (.docx, .pdf, .txt)</h4>
+                <h4 className="font-bold text-slate-800 text-sm">
+                  Nhấp để chọn File Kế hoạch Tuần (.docx, .txt, .html)
+                </h4>
                 <p className="text-slate-500 text-[11px] mt-1">
-                  Hệ thống tự động đọc bảng 16 tiết giảng dạy, phân tích cột tích hợp (QPAN, Môi trường, Năng lực số) và tự động đồng bộ sang giáo án 3 khối.
+                  Hệ thống tự động đọc lịch báo giảng môn {subjectCfg.name}, phân tích nội dung tích hợp và cập nhật vào bảng kế hoạch tuần.
                 </p>
               </div>
 
@@ -795,7 +927,10 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
             </div>
 
             <div className="px-6 py-3 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
-              <button onClick={() => setIsUploadPlanModalOpen(false)} className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl text-xs">
+              <button
+                onClick={() => setIsUploadPlanModalOpen(false)}
+                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl text-xs"
+              >
                 Đóng
               </button>
               <button
@@ -807,7 +942,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                   }
                 }}
                 disabled={!pasteTableText.trim()}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs disabled:opacity-50"
+                className={`px-4 py-2 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white font-bold rounded-xl text-xs shadow-xs disabled:opacity-50`}
               >
                 Cập Nhật Kế Hoạch
               </button>
@@ -818,72 +953,80 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
       {/* MODAL: RÀ SOÁT & ĐỐI CHIẾU CHUẨN SGK */}
       {isAuditModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
           <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-indigo-600" />
                 <h3 className="font-bold text-slate-800 text-sm">
-                  Rà Soát & Đối Chiếu Chuẩn SGK (Khối 1 - 3 - 5) · Tuần {selectedWeek}
+                  Rà Soát & Đối Chiếu Chuẩn SGK · {subjectCfg.name} (Khối {subjectCfg.grades.join(', ')}) · Tuần {selectedWeek}
                 </h3>
               </div>
-              <button onClick={() => setIsAuditModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200">
+              <button
+                onClick={() => setIsAuditModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
-              {/* Sync Percentage Badge */}
-              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="text-xs font-semibold text-slate-500 uppercase">Mức Độ Đồng Bộ Chuẩn SGK:</span>
                   <div className="flex items-center gap-2 mt-1">
                     <span className="text-xl font-extrabold text-emerald-600">{auditReport.overallSyncRate}% Chuẩn</span>
-                    <span className="text-xs text-slate-500">({auditReport.passedChecks}/{auditReport.totalChecks} tiêu chí kiểm định đã đạt chuẩn tuyệt đối)</span>
+                    <span className="text-xs text-slate-500">
+                      ({auditReport.passedChecks}/{auditReport.totalChecks} tiêu chí đạt chuẩn CV 2345)
+                    </span>
                   </div>
                 </div>
                 <button
                   onClick={handleAutoSyncAllCurriculum}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition flex items-center gap-1.5 shadow-sm"
+                  className={`px-4 py-2 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white rounded-xl font-bold transition flex items-center gap-1.5 shadow-sm`}
                 >
-                  <RefreshCw className="w-4 h-4" /> Đồng Bộ 100% Cả 3 Khối Chuẩn SGK
+                  <RefreshCw className="w-4 h-4" /> Đồng Bộ 100% Tất Cả Khối Chuẩn SGK
                 </button>
               </div>
 
-              {/* Items Table */}
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-xs text-left border-collapse">
-                  <thead className="bg-slate-100 text-slate-800 font-bold uppercase border-b border-slate-200">
+                  <thead className="bg-slate-100 text-slate-700 font-bold uppercase">
                     <tr>
-                      <th className="p-2.5 border-r border-slate-200">Khối / PPCT</th>
-                      <th className="p-2.5 border-r border-slate-200">Tên Bài TKB vs Giáo Án</th>
-                      <th className="p-2.5 border-r border-slate-200">Trò Chơi Khởi Động SGK</th>
-                      <th className="p-2.5 border-r border-slate-200">Trò Chơi Vận Động SGK</th>
-                      <th className="p-2.5 border-r border-slate-200">HS Khuyết Tật</th>
-                      <th className="p-2.5 text-center">Trạng Thái</th>
+                      <th className="p-2.5 border-b">Khối / Tiết</th>
+                      <th className="p-2.5 border-b">Bài Học Hiện Tại</th>
+                      <th className="p-2.5 border-b">Tranh SGK</th>
+                      <th className="p-2.5 border-b">Giảm Tải HSKT</th>
+                      <th className="p-2.5 border-b text-center">Trạng Thái</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {auditReport.items.map((item, idx) => (
                       <tr key={idx} className="hover:bg-slate-50">
-                        <td className="p-2.5 border-r border-slate-200 font-bold">
-                          Khối {item.grade} <span className="text-slate-500 font-normal">Tiết {item.ppct}</span>
+                        <td className="p-2.5 font-bold text-slate-800 whitespace-nowrap">
+                          Khối {item.grade} · Tiết {item.ppct}
                         </td>
-                        <td className="p-2.5 border-r border-slate-200 font-medium">
-                          {item.expectedTitle}
+                        <td className="p-2.5 text-slate-700">{item.currentTitle}</td>
+                        <td className="p-2.5">
+                          <span className={`font-semibold ${item.hasVisuals ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {item.hasVisuals ? 'Đầy đủ học liệu' : 'Thiếu ảnh minh họa'}
+                          </span>
                         </td>
-                        <td className="p-2.5 border-r border-slate-200 font-bold text-blue-700">
-                          {item.expectedWarmupGame}
+                        <td className="p-2.5">
+                          <span className={`font-semibold ${item.hasDisabledNote ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {item.hasDisabledNote ? 'Đã tích hợp' : 'Cần bổ sung'}
+                          </span>
                         </td>
-                        <td className="p-2.5 border-r border-slate-200 font-bold text-indigo-700">
-                          {item.expectedPracticeGame}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 text-emerald-700 font-medium">
-                          ✓ Đã có giảm tải
-                        </td>
-                        <td className="p-2.5 text-center font-bold">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800">
-                            ✓ Chuẩn SGK
+                        <td className="p-2.5 text-center">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] ${
+                              item.status === 'synced'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            <CheckCircle className="w-3 h-3" />
+                            {item.status === 'synced' ? 'Chuẩn SGK' : 'Cần đồng bộ'}
                           </span>
                         </td>
                       </tr>
@@ -893,15 +1036,12 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
               </div>
             </div>
 
-            <div className="px-6 py-3 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
-              <button onClick={() => setIsAuditModalOpen(false)} className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl">
-                Đóng
-              </button>
+            <div className="px-6 py-3 border-t border-slate-200 flex justify-end bg-slate-50">
               <button
-                onClick={handleAutoSyncAllCurriculum}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs flex items-center gap-1.5"
+                onClick={() => setIsAuditModalOpen(false)}
+                className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl text-xs"
               >
-                <RefreshCw className="w-4 h-4" /> Đồng Bộ Ngay
+                Đóng
               </button>
             </div>
           </div>

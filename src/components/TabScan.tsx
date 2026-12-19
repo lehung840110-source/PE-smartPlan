@@ -1,10 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { SgkImageItem, SubFolderType, ImageCategory } from '../types/gdtc';
-import { sgkCurriculumTree, SgkLessonFolder, SgkLessonMovement } from '../data/sgkCurriculumTree';
+import { SgkImageItem, SubFolderType, ImageCategory, SubjectId, PrimaryGrade } from '../types/gdtc';
+import {
+  MULTI_SUBJECT_CURRICULUM_TREE,
+  SUBJECTS_MAP,
+  SubjectCurriculumFolder,
+  SubjectLessonSubItem
+} from '../data/multiSubjectData';
 import {
   Upload,
   Sparkles,
-  Wand2,
   Image as ImageIcon,
   CheckCircle,
   Crop,
@@ -14,9 +18,6 @@ import {
   BookOpen,
   Folder,
   FolderOpen,
-  ChevronRight,
-  ChevronDown,
-  Info,
   Check,
   Eraser,
   Layers,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 
 interface TabScanProps {
+  activeSubject: SubjectId;
   onImageExtracted: (item: SgkImageItem) => void;
   onNavigateToGallery: () => void;
   onAnalyzeVision: (item: SgkImageItem) => void;
@@ -32,107 +34,132 @@ interface TabScanProps {
 }
 
 export const TabScan: React.FC<TabScanProps> = ({
+  activeSubject,
   onImageExtracted,
   onNavigateToGallery,
   onAnalyzeVision,
   onOpenSmartClean,
   existingImages = [],
 }) => {
-  // Navigation & Tree Selection
-  const [selectedGrade, setSelectedGrade] = useState<1 | 3 | 5>(5);
-  const [selectedLessonId, setSelectedLessonId] = useState<string>('k5_chude2_bai2');
+  const subjectCfg = SUBJECTS_MAP[activeSubject];
+  const subjectTree = MULTI_SUBJECT_CURRICULUM_TREE.filter((l) => l.subject === activeSubject);
+
+  const [selectedGrade, setSelectedGrade] = useState<PrimaryGrade>(subjectCfg.defaultGrade);
+  const [selectedLessonId, setSelectedLessonId] = useState<string>(subjectTree[0]?.id || '');
   const [selectedFolder, setSelectedFolder] = useState<SubFolderType>('kyThuat');
-  const [selectedMovementName, setSelectedMovementName] = useState<string>('Động tác Bụng với gậy (Gập thân...)');
-  const [currentPage, setCurrentPage] = useState<number>(29);
+  const [selectedSubItemName, setSelectedSubItemName] = useState<string>(subjectTree[0]?.subItems[0]?.name || '');
+  const [currentPage, setCurrentPage] = useState<number>(subjectTree[0]?.startPage || 8);
   const [zoomLevel, setZoomLevel] = useState<number>(100);
 
-  // Custom Uploaded Page Image
   const [customPageUrl, setCustomPageUrl] = useState<string | null>(null);
 
-  // Selection & Crop Coordinates
   const [isSelecting, setIsSelecting] = useState<boolean>(false);
   const [startPos, setStartPos] = useState<{ x: number; y: number } | null>(null);
   const [selectionRect, setSelectionRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [cropPreviewUrl, setCropPreviewUrl] = useState<string | null>(null);
 
-  // Form Fields for Right Sidebar
-  const [movementTitle, setMovementTitle] = useState<string>('Trò chơi bổ trợ khởi động: Đội nào nhanh nhất (Trang 29 SGK GDTC 5)');
-  const [category, setCategory] = useState<ImageCategory>('tro_choi_khoi_dong');
-  const [caption, setCaption] = useState<string>('Trò chơi khởi động phản xạ với gậy thể dục theo đúng hướng dẫn SGK GDTC 5 Trang 29.');
+  const [itemTitle, setItemTitle] = useState<string>(
+    subjectTree[0]?.subItems[0]?.name || `Học liệu SGK ${subjectCfg.name}`
+  );
+  const [category, setCategory] = useState<ImageCategory>('dong_tac');
+  const [caption, setCaption] = useState<string>(
+    subjectTree[0]?.subItems[0]?.desc || `Tranh minh họa SGK ${subjectCfg.name} chuẩn GDPT 2018.`
+  );
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pageContainerRef = useRef<HTMLDivElement>(null);
   const imgElementRef = useRef<HTMLImageElement>(null);
 
-  // Find active lesson
-  const activeLesson = sgkCurriculumTree.find((l) => l.id === selectedLessonId) || sgkCurriculumTree[1];
+  // Sync tree selection when activeSubject changes
+  useEffect(() => {
+    const cfg = SUBJECTS_MAP[activeSubject];
+    const tree = MULTI_SUBJECT_CURRICULUM_TREE.filter((l) => l.subject === activeSubject);
+    const defaultLesson = tree.find((l) => l.grade === cfg.defaultGrade) || tree[0];
 
-  // Resolve page background image
-  const resolvedPageImage = customPageUrl ||
-    (activeLesson.defaultPageImages && activeLesson.defaultPageImages[currentPage]) ||
-    (currentPage === 29 ? '/assets/sgk_chuan/k5_tro_choi_doi_nao_nhanh_nhat.jpg' :
-     currentPage === 30 || currentPage === 31 ? '/assets/sgk_chuan/k5_van_minh_toan_than_gay.jpg' :
-     currentPage === 26 || currentPage === 27 ? '/assets/sgk_chuan/k5_chuyen_gay_tiep_suc.jpg' :
-     currentPage === 25 ? '/assets/extracted_sgk/tuan8_img_0.jpg' :
-     '/assets/sgk_chuan/k5_tro_choi_doi_nao_nhanh_nhat.jpg');
+    setSelectedGrade(defaultLesson?.grade || cfg.defaultGrade);
+    setSelectedLessonId(defaultLesson?.id || '');
+    setSelectedFolder('kyThuat');
+    setCustomPageUrl(null);
+    setSelectionRect(null);
+    setCropPreviewUrl(null);
+    setCurrentPage(defaultLesson?.startPage || 8);
+    if (defaultLesson?.subItems[0]) {
+      setSelectedSubItemName(defaultLesson.subItems[0].name);
+      setItemTitle(`${defaultLesson.subItems[0].name} (SGK ${cfg.name} ${defaultLesson.grade})`);
+      setCaption(defaultLesson.subItems[0].desc);
+    } else {
+      setSelectedSubItemName('');
+      setItemTitle(`Minh họa SGK ${cfg.name}`);
+      setCaption(`Học liệu bóc tách từ SGK ${cfg.name} (GDPT 2018).`);
+    }
+  }, [activeSubject]);
 
-  // Handle lesson selection
-  const handleSelectLesson = (lesson: SgkLessonFolder) => {
+  const activeLesson: SubjectCurriculumFolder | undefined =
+    subjectTree.find((l) => l.id === selectedLessonId) ||
+    subjectTree.find((l) => l.grade === selectedGrade) ||
+    subjectTree[0];
+
+  const resolvedPageImage =
+    customPageUrl ||
+    (activeLesson?.defaultPageImages && activeLesson.defaultPageImages[currentPage]) ||
+    (activeLesson?.defaultPageImages && Object.values(activeLesson.defaultPageImages)[0]) ||
+    subjectCfg.heroImage;
+
+  const handleSelectLesson = (lesson: SubjectCurriculumFolder) => {
     setSelectedGrade(lesson.grade);
     setSelectedLessonId(lesson.id);
     setCurrentPage(lesson.startPage);
-    if (lesson.subMovements && lesson.subMovements.length > 0) {
-      const first = lesson.subMovements[0];
-      setSelectedMovementName(first.name);
-      setMovementTitle(`${first.name} - ${lesson.lessonName}`);
+    setCustomPageUrl(null);
+    setSelectionRect(null);
+    setCropPreviewUrl(null);
+    if (lesson.subItems && lesson.subItems.length > 0) {
+      const first = lesson.subItems[0];
+      setSelectedSubItemName(first.name);
+      setItemTitle(`${first.name} (SGK ${subjectCfg.name} ${lesson.grade})`);
       setCaption(first.desc);
     }
   };
 
-  // Handle subfolder selection
   const handleSelectSubFolder = (folder: SubFolderType, pageNum?: number) => {
     setSelectedFolder(folder);
     if (pageNum) setCurrentPage(pageNum);
     if (folder === 'khoiDong' || folder === 'troChoiKhoiDong') {
       setCategory('tro_choi_khoi_dong');
-      setMovementTitle('Trò chơi bổ trợ khởi động: Đội nào nhanh nhất (Trang 29 SGK GDTC 5)');
-      setCaption('Trò chơi khởi động phản xạ với gậy thể dục theo đúng hướng dẫn SGK GDTC 5 Trang 29.');
-      setCurrentPage(29);
+      setItemTitle(`${subjectCfg.folderLabels.khoiDong} · ${activeLesson?.lessonName || subjectCfg.name}`);
+      setCaption(`Hình ảnh khởi động trực quan môn ${subjectCfg.name} Khối ${selectedGrade}.`);
     } else if (folder === 'kyThuat') {
       setCategory('dong_tac');
-      setMovementTitle('Động tác Bụng với gậy (Trang 30 SGK GDTC 5)');
-      setCaption('Hai tay cầm hai đầu gậy đưa thẳng lên cao, cúi gập thân đưa gậy chạm sát mu bàn chân.');
-      setCurrentPage(30);
+      setItemTitle(`${subjectCfg.folderLabels.kyThuat} · ${activeLesson?.lessonName || subjectCfg.name}`);
+      setCaption(`Tranh minh họa trọng tâm kiến thức SGK ${subjectCfg.name} Khối ${selectedGrade}.`);
     } else if (folder === 'luyenTap') {
       setCategory('tap_luyen');
-      setMovementTitle('Sơ đồ Luyện tập nhóm / Cặp đôi với gậy');
-      setCaption('Đội hình luyện tập phối hợp đồng đội tích cực.');
-      setCurrentPage(29);
+      setItemTitle(`${subjectCfg.folderLabels.luyenTap} · Khối ${selectedGrade}`);
+      setCaption(`Sơ đồ thực hành và thảo luận nhóm môn ${subjectCfg.name}.`);
     } else {
       setCategory('van_dung');
-      setMovementTitle('Vận dụng thể dục với gậy vào đời sống');
-      setCaption('Rèn luyện sức khỏe hằng ngày với gậy thể dục.');
-      setCurrentPage(33);
+      setItemTitle(`${subjectCfg.folderLabels.vanDung} · Khối ${selectedGrade}`);
+      setCaption(`Học liệu vận dụng thực tế đời sống môn ${subjectCfg.name}.`);
     }
   };
 
-  // Handle sub-movement click
-  const handleSelectMovement = (mov: SgkLessonMovement) => {
-    setSelectedMovementName(mov.name);
-    setCurrentPage(mov.page);
-    setMovementTitle(`${mov.name} - Khối ${selectedGrade} (Trang ${mov.page})`);
-    setCaption(mov.desc);
-    if (mov.name.toLowerCase().includes('trò chơi')) {
+  const handleSelectSubItem = (sub: SubjectLessonSubItem) => {
+    setSelectedSubItemName(sub.name);
+    setCurrentPage(sub.page);
+    setItemTitle(`${sub.name} (Trang ${sub.page} · Khối ${selectedGrade})`);
+    setCaption(sub.desc);
+    if (sub.name.toLowerCase().includes('khởi động') || sub.name.toLowerCase().includes('trò chơi')) {
       setSelectedFolder('khoiDong');
       setCategory('tro_choi_khoi_dong');
+    } else if (sub.name.toLowerCase().includes('luyện tập') || sub.name.toLowerCase().includes('thực hành')) {
+      setSelectedFolder('luyenTap');
+      setCategory('tap_luyen');
     } else {
       setSelectedFolder('kyThuat');
       setCategory('dong_tac');
     }
   };
 
-  // Mouse drag selection logic on page container
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!pageContainerRef.current) return;
     const rect = pageContainerRef.current.getBoundingClientRect();
@@ -161,20 +188,19 @@ export const TabScan: React.FC<TabScanProps> = ({
     if (!isSelecting) return;
     setIsSelecting(false);
 
-    // If selection is large enough (> 25px), generate canvas crop preview
     if (selectionRect && selectionRect.w > 25 && selectionRect.h > 25 && imgElementRef.current) {
       try {
         const img = imgElementRef.current;
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
-        if (ctx) {
+        if (ctx && img.clientWidth > 0 && img.clientHeight > 0) {
           const naturalW = img.naturalWidth || img.width;
           const naturalH = img.naturalHeight || img.height;
           const scaleX = naturalW / img.clientWidth;
           const scaleY = naturalH / img.clientHeight;
 
-          canvas.width = selectionRect.w * scaleX;
-          canvas.height = selectionRect.h * scaleY;
+          canvas.width = Math.max(1, selectionRect.w * scaleX);
+          canvas.height = Math.max(1, selectionRect.h * scaleY);
 
           ctx.drawImage(
             img,
@@ -196,50 +222,49 @@ export const TabScan: React.FC<TabScanProps> = ({
     }
   };
 
-  // Save extracted image
   const handleSaveToGallery = () => {
     const finalImgUrl = cropPreviewUrl || resolvedPageImage;
     const newItem: SgkImageItem = {
-      id: `sgk_ext_${Date.now()}`,
-      title: movementTitle || `Động tác Trang ${currentPage} SGK GDTC ${selectedGrade}`,
+      id: `sgk_${activeSubject}_${Date.now()}`,
+      subject: activeSubject,
+      title: itemTitle || `Học liệu Trang ${currentPage} SGK ${subjectCfg.name} ${selectedGrade}`,
       grade: String(selectedGrade),
-      topicId: activeLesson.topic,
-      topicTitle: activeLesson.topic,
-      lessonId: activeLesson.id,
-      lessonTitle: activeLesson.lessonName,
+      topicId: activeLesson?.topic,
+      topicTitle: activeLesson?.topic,
+      lessonId: activeLesson?.id,
+      lessonTitle: activeLesson?.lessonName,
       folder: selectedFolder,
       page: currentPage,
       category,
       imgUrl: finalImgUrl,
-      caption: caption || `Hình ảnh bóc tách từ SGK GDTC Khối ${selectedGrade} Trang ${currentPage}`,
+      caption: caption || `Hình ảnh bóc tách từ SGK ${subjectCfg.name} Khối ${selectedGrade} Trang ${currentPage}`,
       selected: false,
       createdAt: Date.now()
     };
 
     onImageExtracted(newItem);
-    setSaveSuccessMsg(`Đã lưu "${newItem.title}" vào Thư Viện Ảnh thành công!`);
+    setSaveSuccessMsg(`Đã lưu "${newItem.title}" vào Thư Viện Ảnh (${subjectCfg.name})!`);
     setTimeout(() => setSaveSuccessMsg(null), 3000);
   };
 
-  // Upload custom file
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       setCustomPageUrl(reader.result as string);
-      setMovementTitle(`Ảnh SGK: ${file.name.replace(/\.[^/.]+$/, '')}`);
+      setItemTitle(`Ảnh SGK ${subjectCfg.name}: ${file.name.replace(/\.[^/.]+$/, '')}`);
     };
     reader.readAsDataURL(file);
   };
 
-  // Filter lessons for selected grade
-  const gradeLessons = sgkCurriculumTree.filter((l) => l.grade === selectedGrade);
-
-  // Filter images for active lesson
+  const gradeLessons = subjectTree.filter((l) => l.grade === selectedGrade);
   const lessonImages = existingImages.filter(
-    (i) => String(i.grade) === String(selectedGrade) &&
-      (i.lessonId === activeLesson.id || (i.title && i.title.toLowerCase().includes(activeLesson.lessonName.toLowerCase().slice(0, 15))))
+    (i) =>
+      String(i.grade) === String(selectedGrade) &&
+      (!activeLesson ||
+        i.lessonId === activeLesson.id ||
+        (i.title && i.title.toLowerCase().includes(activeLesson.lessonName.toLowerCase().slice(0, 12))))
   );
 
   return (
@@ -247,33 +272,33 @@ export const TabScan: React.FC<TabScanProps> = ({
       {/* Top Banner Toolbar */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
+          <div className={`w-10 h-10 rounded-xl ${subjectCfg.accentBg} text-white flex items-center justify-center shadow-xs`}>
             <BookOpen className="w-5 h-5" />
           </div>
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              1. Quét & Bóc Tách SGK Theo Đơn Vị Bài Học (GDPT 2018)
+              1. Quét & Bóc Tách SGK {subjectCfg.name} Theo Đơn Vị Bài Học (GDPT 2018)
             </h2>
             <p className="text-xs text-slate-500">
-              Duyệt theo cây bài học, rê chuột kéo chọn vùng động tác trực tiếp trên trang sách và lưu vào thư viện chuẩn.
+              Duyệt cây bài học bộ sách Kết nối tri thức, rê chuột kéo chọn vùng tranh/tư liệu trực tiếp và lưu vào thư viện.
             </p>
           </div>
         </div>
 
         {/* Grade Selector & Action Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
-            {([1, 3, 5] as const).map((g) => (
+            {subjectCfg.grades.map((g) => (
               <button
                 key={g}
                 onClick={() => {
                   setSelectedGrade(g);
-                  const firstOfGrade = sgkCurriculumTree.find((l) => l.grade === g);
+                  const firstOfGrade = subjectTree.find((l) => l.grade === g);
                   if (firstOfGrade) handleSelectLesson(firstOfGrade);
                 }}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition whitespace-nowrap ${
                   selectedGrade === g
-                    ? 'bg-blue-600 text-white shadow-xs'
+                    ? `${subjectCfg.accentBg} text-white shadow-xs`
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -291,13 +316,13 @@ export const TabScan: React.FC<TabScanProps> = ({
           />
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 border border-slate-300 shadow-xs"
+            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 border border-slate-300 shadow-xs whitespace-nowrap"
           >
             <Upload className="w-3.5 h-3.5" /> Mở File SGK
           </button>
           <button
             onClick={onNavigateToGallery}
-            className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-xs"
+            className={`px-3.5 py-1.5 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white rounded-xl text-xs font-semibold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap`}
           >
             Thư Viện Ảnh ({existingImages.length}) <ArrowRight className="w-3.5 h-3.5" />
           </button>
@@ -306,33 +331,32 @@ export const TabScan: React.FC<TabScanProps> = ({
 
       {/* 3-Column Main Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* COLUMN 1: CÂY THƯ MỤC SGK THEO ĐƠN VỊ BÀI (Width ~ 3 cols) */}
+        {/* COLUMN 1: CÂY THƯ MỤC SGK */}
         <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-3">
           <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
             <h3 className="font-bold text-slate-800 text-xs flex items-center gap-1.5 uppercase tracking-wide">
-              <FolderOpen className="w-3.5 h-3.5 text-blue-600" />
-              Cây Thư Mục SGK (Khối {selectedGrade})
+              <FolderOpen className={`w-3.5 h-3.5 ${subjectCfg.accentText}`} />
+              SGK {subjectCfg.shortName} (Khối {selectedGrade})
             </h3>
-            <span className="text-[10px] text-blue-600 font-bold bg-blue-50 px-2 py-0.5 rounded-full">
-              GDPT 2018
+            <span className="text-[10px] text-slate-600 font-bold bg-slate-100 px-2 py-0.5 rounded-md">
+              KNTT
             </span>
           </div>
 
-          <div className="space-y-3 max-h-[720px] overflow-y-auto pr-1">
+          <div className="space-y-3 max-h-[700px] overflow-y-auto pr-1">
             {gradeLessons.map((lesson) => {
-              const isLessonActive = selectedLessonId === lesson.id;
+              const isLessonActive = activeLesson?.id === lesson.id;
               return (
                 <div
                   key={lesson.id}
                   className={`rounded-xl border transition ${
                     isLessonActive
-                      ? 'border-blue-400 bg-blue-50/40 shadow-xs'
+                      ? `${subjectCfg.accentBorder} ${subjectCfg.accentSoftBg} shadow-xs`
                       : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
-                  {/* Topic Title */}
                   <div className="px-3 pt-2.5 pb-1">
-                    <span className="text-[10px] font-bold text-blue-700 tracking-wider block uppercase">
+                    <span className={`text-[10px] font-bold ${subjectCfg.accentText} tracking-wider block uppercase`}>
                       {lesson.topic}
                     </span>
                     <button
@@ -344,92 +368,86 @@ export const TabScan: React.FC<TabScanProps> = ({
                     </button>
                   </div>
 
-                  {/* Subfolders for this lesson */}
                   {isLessonActive && (
                     <div className="px-3 pb-3 pt-1 space-y-1 text-xs">
-                      {/* 1. Ảnh Khởi động */}
                       <button
                         onClick={() => handleSelectSubFolder('khoiDong', lesson.startPage)}
                         className={`w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between transition ${
                           selectedFolder === 'khoiDong'
-                            ? 'bg-blue-600 text-white font-bold'
-                            : 'text-slate-700 hover:bg-slate-100'
+                            ? `${subjectCfg.accentBg} text-white font-bold`
+                            : 'text-slate-700 hover:bg-white/80'
                         }`}
                       >
-                        <span className="flex items-center gap-1.5">
-                          <Folder className="w-3.5 h-3.5" /> 1. Ảnh Khởi động
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Folder className="w-3.5 h-3.5 shrink-0" /> 1. {subjectCfg.folderLabels.khoiDong}
                         </span>
-                        <span className="text-[10px] opacity-80">P.{lesson.startPage}</span>
+                        <span className="text-[10px] opacity-80 shrink-0">P.{lesson.startPage}</span>
                       </button>
 
-                      {/* 2. Ảnh Kỹ thuật Động tác (With Movements Tree) */}
                       <div className="space-y-0.5">
                         <button
-                          onClick={() => handleSelectSubFolder('kyThuat', lesson.startPage + 1)}
+                          onClick={() => handleSelectSubFolder('kyThuat', lesson.startPage)}
                           className={`w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between transition ${
                             selectedFolder === 'kyThuat'
-                              ? 'bg-blue-600 text-white font-bold'
-                              : 'text-slate-700 hover:bg-slate-100'
+                              ? `${subjectCfg.accentBg} text-white font-bold`
+                              : 'text-slate-700 hover:bg-white/80'
                           }`}
                         >
-                          <span className="flex items-center gap-1.5">
-                            <Folder className="w-3.5 h-3.5" /> 2. Ảnh Kỹ thuật Động tác
+                          <span className="flex items-center gap-1.5 truncate">
+                            <Folder className="w-3.5 h-3.5 shrink-0" /> 2. {subjectCfg.folderLabels.kyThuat}
                           </span>
-                          <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded font-bold">
-                            ({lesson.movements.length})
+                          <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded font-bold shrink-0">
+                            ({lesson.subItems.length})
                           </span>
                         </button>
 
-                        {/* Nested Movements List */}
-                        <div className="pl-4 pr-1 py-1 space-y-1 border-l-2 border-blue-200 ml-3">
-                          {lesson.subMovements.map((mov) => {
-                            const isMovActive = selectedMovementName === mov.name;
+                        <div className="pl-3 pr-1 py-1 space-y-1 border-l-2 border-slate-300 ml-3">
+                          {lesson.subItems.map((sub) => {
+                            const isSubActive = selectedSubItemName === sub.name;
                             return (
                               <button
-                                key={mov.name}
-                                onClick={() => handleSelectMovement(mov)}
+                                key={sub.name}
+                                onClick={() => handleSelectSubItem(sub)}
                                 className={`w-full text-left px-2 py-1 rounded-md text-[11px] flex items-center justify-between transition ${
-                                  isMovActive
-                                    ? 'bg-blue-100 text-blue-900 font-bold'
-                                    : 'text-slate-600 hover:bg-slate-100'
+                                  isSubActive
+                                    ? 'bg-white text-slate-900 font-bold shadow-2xs'
+                                    : 'text-slate-600 hover:bg-white/70'
                                 }`}
                               >
-                                <span className="truncate pr-1">• {mov.name}</span>
-                                <span className="text-[10px] text-slate-400 shrink-0">P.{mov.page}</span>
+                                <span className="truncate pr-1">• {sub.name}</span>
+                                <span className="text-[10px] text-slate-400 shrink-0">P.{sub.page}</span>
                               </button>
                             );
                           })}
                         </div>
                       </div>
 
-                      {/* 3. Ảnh Luyện tập */}
                       <button
-                        onClick={() => handleSelectSubFolder('luyenTap', lesson.startPage)}
+                        onClick={() => handleSelectSubFolder('luyenTap', lesson.endPage - 1)}
                         className={`w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between transition ${
                           selectedFolder === 'luyenTap'
-                            ? 'bg-blue-600 text-white font-bold'
-                            : 'text-slate-700 hover:bg-slate-100'
+                            ? `${subjectCfg.accentBg} text-white font-bold`
+                            : 'text-slate-700 hover:bg-white/80'
                         }`}
                       >
-                        <span className="flex items-center gap-1.5">
-                          <Folder className="w-3.5 h-3.5" /> 3. Ảnh Luyện tập (Tổ, Cặp)
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Folder className="w-3.5 h-3.5 shrink-0" /> 3. {subjectCfg.folderLabels.luyenTap}
                         </span>
-                        <span className="text-[10px] opacity-80">P.{lesson.startPage}</span>
+                        <span className="text-[10px] opacity-80 shrink-0">P.{Math.max(lesson.startPage, lesson.endPage - 1)}</span>
                       </button>
 
-                      {/* 4. Ảnh Vận dụng & Đời sống */}
                       <button
                         onClick={() => handleSelectSubFolder('vanDung', lesson.endPage)}
                         className={`w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between transition ${
                           selectedFolder === 'vanDung'
-                            ? 'bg-blue-600 text-white font-bold'
-                            : 'text-slate-700 hover:bg-slate-100'
+                            ? `${subjectCfg.accentBg} text-white font-bold`
+                            : 'text-slate-700 hover:bg-white/80'
                         }`}
                       >
-                        <span className="flex items-center gap-1.5">
-                          <Folder className="w-3.5 h-3.5" /> 4. Ảnh Vận dụng & Đời sống
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Folder className="w-3.5 h-3.5 shrink-0" /> 4. {subjectCfg.folderLabels.vanDung}
                         </span>
-                        <span className="text-[10px] opacity-80">P.{lesson.endPage}</span>
+                        <span className="text-[10px] opacity-80 shrink-0">P.{lesson.endPage}</span>
                       </button>
                     </div>
                   )}
@@ -439,9 +457,8 @@ export const TabScan: React.FC<TabScanProps> = ({
           </div>
         </div>
 
-        {/* COLUMN 2: KHUNG HIỂN THỊ TRANG SÁCH & RÊ CHUỘT BÓC TÁCH (Width ~ 6 cols) */}
+        {/* COLUMN 2: KHUNG TRANG SÁCH & BÓC TÁCH */}
         <div className="lg:col-span-6 bg-slate-900 rounded-2xl border border-slate-700 p-3 shadow-md flex flex-col">
-          {/* Viewer Top Controls */}
           <div className="bg-slate-800/90 text-white px-3 py-2 rounded-xl mb-3 flex items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <span className="font-bold text-amber-400">Trang SGK:</span>
@@ -489,8 +506,7 @@ export const TabScan: React.FC<TabScanProps> = ({
             </div>
           </div>
 
-          {/* Interactive Page Container */}
-          <div className="relative bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center p-2 min-h-[580px]">
+          <div className="relative bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center p-3 min-h-[540px]">
             <div
               ref={pageContainerRef}
               onMouseDown={handleMouseDown}
@@ -499,77 +515,51 @@ export const TabScan: React.FC<TabScanProps> = ({
               style={{ transform: `scale(${zoomLevel / 100})`, transformOrigin: 'top center' }}
               className="relative bg-white shadow-2xl rounded-sm cursor-crosshair select-none transition-transform duration-100 max-w-full"
             >
-              {/* Authentically rendered textbook page content (e.g. Page 29 or loaded page) */}
-              {currentPage === 29 && selectedGrade === 5 && !customPageUrl ? (
-                <div className="w-[460px] p-6 text-slate-900 font-sans leading-relaxed text-xs border border-slate-200 bg-[#fdfdfc]">
-                  {/* Textbook Header */}
-                  <div className="text-[11px] text-slate-700 italic border-b pb-2 mb-3">
-                    vặn mình, động tác toàn thân với gậy.
-                    <div className="font-semibold text-slate-800 not-italic mt-0.5">
-                      – Đoàn kết, tích cực, hỗ trợ nhau trong tập luyện; thường xuyên tập luyện thể dục thể thao.
-                    </div>
-                  </div>
-
-                  {/* Section 1: Khởi động */}
-                  <div className="mb-4">
-                    <h4 className="font-extrabold text-orange-600 text-xs flex items-center gap-1.5 mb-1">
-                      <span className="w-4 h-4 rounded-full bg-orange-600 text-white flex items-center justify-center text-[10px]">1</span>
-                      Khởi động
-                    </h4>
-                    <ul className="space-y-1 pl-4 text-slate-700 text-[11px]">
-                      <li>✦ Xoay các khớp: cổ tay, cổ chân; đứng tại chỗ cúi gập thân vặn mình sang trái, sang phải.</li>
-                      <li>✦ Chạy chậm theo địa hình tự nhiên.</li>
-                    </ul>
-                  </div>
-
-                  {/* Section 2: Trò chơi bổ trợ khởi động (ĐỘI NÀO NHANH NHẤT - TRANG 29 SGK GDTC 5) */}
-                  <div className="mb-4">
-                    <h4 className="font-extrabold text-orange-600 text-xs flex items-center gap-1.5 mb-1.5">
-                      <span className="w-4 h-4 rounded-full bg-orange-600 text-white flex items-center justify-center text-[10px]">2</span>
-                      Trò chơi bổ trợ khởi động
-                    </h4>
-                    <p className="font-bold text-slate-900 text-xs italic mb-2">
-                      Trò chơi Đội nào nhanh nhất
-                    </p>
-
-                    {/* Authentic SGK Photo Asset */}
-                    <div className="rounded-xl overflow-hidden border border-slate-300 shadow-xs bg-slate-50 flex items-center justify-center">
-                      <img
-                        ref={imgElementRef}
-                        src="/assets/sgk_chuan/k5_tro_choi_doi_nao_nhanh_nhat.jpg"
-                        alt="Trò chơi Đội nào nhanh nhất - SGK GDTC 5 Trang 29"
-                        className="w-full h-auto object-contain pointer-events-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Page number badge */}
-                  <div className="flex justify-center mt-3">
-                    <span className="px-3 py-0.5 bg-amber-400 text-slate-900 font-extrabold text-xs rounded-full shadow-xs">
-                      29
-                    </span>
-                  </div>
+              <div className="w-[460px] max-w-full p-5 text-slate-900 bg-[#fdfdfc] border border-slate-200">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-2 mb-3">
+                  <span className={`text-[11px] font-extrabold uppercase ${subjectCfg.accentText}`}>
+                    SGK {subjectCfg.name} · Lớp {selectedGrade}
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {activeLesson?.weekRange || 'GDPT 2018'}
+                  </span>
                 </div>
-              ) : (
-                <div className="w-[460px] p-4 text-slate-900 bg-[#fdfdfc] border border-slate-200">
-                  <div className="text-center font-bold text-xs text-slate-800 mb-2 border-b pb-1">
-                    SÁCH GIÁO KHOA GDTC KHỐI {selectedGrade} - TRANG {currentPage}
+
+                {activeLesson && (
+                  <div className="mb-3">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">{activeLesson.topic}</p>
+                    <h4 className="font-extrabold text-sm text-slate-900 leading-snug">
+                      {activeLesson.lessonName}
+                    </h4>
                   </div>
+                )}
+
+                <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
                   <img
                     ref={imgElementRef}
                     src={resolvedPageImage}
-                    alt={`SGK Page ${currentPage}`}
-                    className="w-full h-auto object-contain pointer-events-none rounded border border-slate-200"
+                    alt={`Trang ${currentPage} SGK ${subjectCfg.name} Lớp ${selectedGrade}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-auto object-contain pointer-events-none"
                   />
-                  <div className="flex justify-center mt-3">
-                    <span className="px-3 py-0.5 bg-amber-400 text-slate-900 font-extrabold text-xs rounded-full shadow-xs">
-                      {currentPage}
-                    </span>
-                  </div>
                 </div>
-              )}
 
-              {/* Selection Box Overlay */}
+                {activeLesson && activeLesson.keyActivities.length > 0 && (
+                  <div className="mt-3 pt-2.5 border-t border-slate-200 text-[11px] text-slate-700 space-y-1">
+                    <p className="font-bold text-slate-900">Hoạt động trọng tâm trên trang sách:</p>
+                    {activeLesson.keyActivities.map((act, i) => (
+                      <p key={i} className="leading-snug">• {act}</p>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex justify-center mt-3">
+                  <span className="px-3 py-0.5 bg-amber-400 text-slate-900 font-extrabold text-xs rounded-md shadow-xs">
+                    Trang {currentPage}
+                  </span>
+                </div>
+              </div>
+
               {selectionRect && (
                 <div
                   style={{
@@ -590,47 +580,45 @@ export const TabScan: React.FC<TabScanProps> = ({
           </div>
 
           <p className="text-[11px] text-slate-400 text-center mt-2 italic">
-            💡 Dùng chuột kéo chọn vùng động tác trên trang sách để tự động bóc tách và trích xuất.
+            Kéo chuột chọn vùng tranh minh họa / lược đồ / bản nhạc trên trang sách để bóc tách và phân tích bằng AI Vision.
           </p>
         </div>
 
-        {/* COLUMN 3: THÔNG TIN BÓC TÁCH & QUẢN LÝ ẢNH ĐƠN VỊ BÀI (Width ~ 3 cols) */}
+        {/* COLUMN 3: THÔNG TIN BÓC TÁCH */}
         <div className="lg:col-span-3 space-y-4">
-          {/* Extracted Details & Save Box */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
             <h3 className="font-bold text-slate-800 text-xs flex items-center gap-1.5 border-b pb-2">
-              <Crop className="w-3.5 h-3.5 text-blue-600" />
+              <Crop className={`w-3.5 h-3.5 ${subjectCfg.accentText}`} />
               Thông Tin Vùng Bóc Tách
             </h3>
 
-            {/* Crop Preview */}
-            <div className="relative bg-slate-50 border border-slate-200 rounded-xl p-2 flex items-center justify-center min-h-[140px] overflow-hidden">
+            <div className="relative bg-slate-50 border border-slate-200 rounded-xl p-2 flex items-center justify-center min-h-[135px] overflow-hidden">
               {cropPreviewUrl ? (
                 <img
                   src={cropPreviewUrl}
                   alt="Vùng cắt xem trước"
+                  referrerPolicy="no-referrer"
                   className="max-h-32 object-contain rounded border shadow-xs"
                 />
               ) : (
                 <div className="text-center p-3">
                   <ImageIcon className="w-8 h-8 text-slate-300 mx-auto mb-1" />
                   <p className="text-[11px] text-slate-500">
-                    Chuột kéo chọn vùng động tác trên trang sách để xem trước.
+                    Kéo chọn vùng tranh trên trang sách hoặc lưu nguyên trang SGK.
                   </p>
                 </div>
               )}
             </div>
 
-            {/* Form Fields */}
             <div className="space-y-2 text-xs">
               <div>
                 <label className="font-bold text-slate-700 text-[11px] block mb-0.5">
-                  Tên Động Tác / Trò Chơi:
+                  Tên Hình Ảnh / Tư Liệu:
                 </label>
                 <input
                   type="text"
-                  value={movementTitle}
-                  onChange={(e) => setMovementTitle(e.target.value)}
+                  value={itemTitle}
+                  onChange={(e) => setItemTitle(e.target.value)}
                   className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-slate-50 focus:bg-white text-xs font-semibold"
                 />
               </div>
@@ -642,12 +630,12 @@ export const TabScan: React.FC<TabScanProps> = ({
                   </label>
                   <select
                     value={selectedGrade}
-                    onChange={(e) => setSelectedGrade(Number(e.target.value) as 1 | 3 | 5)}
-                    className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-medium"
+                    onChange={(e) => setSelectedGrade(Number(e.target.value) as PrimaryGrade)}
+                    className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-medium bg-white"
                   >
-                    <option value={1}>Khối 1</option>
-                    <option value={3}>Khối 3</option>
-                    <option value={5}>Khối 5</option>
+                    {subjectCfg.grades.map((g) => (
+                      <option key={g} value={g}>Khối {g}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -666,24 +654,24 @@ export const TabScan: React.FC<TabScanProps> = ({
 
               <div>
                 <label className="font-bold text-slate-700 text-[11px] block mb-0.5">
-                  Phân Loại Thể Loại:
+                  Phân Loại Học Liệu:
                 </label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value as ImageCategory)}
-                  className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-medium"
+                  className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-medium bg-white"
                 >
-                  <option value="tro_choi_khoi_dong">Trò chơi bổ trợ khởi động</option>
-                  <option value="dong_tac">Động tác kỹ thuật</option>
-                  <option value="tap_luyen">Hình ảnh luyện tập (cá nhân/nhóm)</option>
-                  <option value="tro_choi">Trò chơi vận động</option>
-                  <option value="van_dung">Vận dụng & Đời sống</option>
+                  <option value="tro_choi_khoi_dong">{subjectCfg.categoryLabels.tro_choi_khoi_dong}</option>
+                  <option value="dong_tac">{subjectCfg.categoryLabels.dong_tac}</option>
+                  <option value="tap_luyen">{subjectCfg.categoryLabels.tap_luyen}</option>
+                  <option value="tro_choi">{subjectCfg.categoryLabels.tro_choi}</option>
+                  <option value="van_dung">{subjectCfg.categoryLabels.van_dung}</option>
                 </select>
               </div>
 
               <div>
                 <label className="font-bold text-slate-700 text-[11px] block mb-0.5">
-                  Chú Thích Kỹ Thuật:
+                  Chú Thích Sư Phạm:
                 </label>
                 <textarea
                   rows={2}
@@ -694,11 +682,10 @@ export const TabScan: React.FC<TabScanProps> = ({
               </div>
             </div>
 
-            {/* Action Buttons */}
             <div className="space-y-1.5 pt-1">
               <button
                 onClick={handleSaveToGallery}
-                className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs"
+                className={`w-full py-2 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs`}
               >
                 <Check className="w-4 h-4" /> Lưu Vào Thư Viện Ảnh
               </button>
@@ -708,7 +695,8 @@ export const TabScan: React.FC<TabScanProps> = ({
                   onClick={() => {
                     const tempItem: SgkImageItem = {
                       id: `temp_${Date.now()}`,
-                      title: movementTitle,
+                      subject: activeSubject,
+                      title: itemTitle,
                       grade: String(selectedGrade),
                       page: currentPage,
                       category,
@@ -726,7 +714,8 @@ export const TabScan: React.FC<TabScanProps> = ({
                   onClick={() => {
                     const tempItem: SgkImageItem = {
                       id: `temp_${Date.now()}`,
-                      title: movementTitle,
+                      subject: activeSubject,
+                      title: itemTitle,
                       grade: String(selectedGrade),
                       page: currentPage,
                       category,
@@ -750,19 +739,18 @@ export const TabScan: React.FC<TabScanProps> = ({
             </div>
           </div>
 
-          {/* Existing Images for this lesson unit */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
             <h4 className="font-bold text-slate-800 text-xs flex items-center justify-between border-b pb-2 mb-2">
               <span className="flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-blue-600" />
-                Ảnh Trong Đơn Vị Bài Này ({lessonImages.length})
+                <Layers className={`w-3.5 h-3.5 ${subjectCfg.accentText}`} />
+                Học Liệu Khối {selectedGrade} ({lessonImages.length})
               </span>
             </h4>
 
             <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
               {lessonImages.length === 0 ? (
                 <p className="text-[11px] text-slate-400 text-center py-4">
-                  Chưa có ảnh nào được gắn trực tiếp cho bài học này.
+                  Chưa có ảnh gắn cho bài này. Hãy chọn vùng trên trang sách và nhấn Lưu.
                 </p>
               ) : (
                 lessonImages.map((img) => (
@@ -773,13 +761,12 @@ export const TabScan: React.FC<TabScanProps> = ({
                     <img
                       src={img.imgUrl}
                       alt={img.title}
+                      referrerPolicy="no-referrer"
                       className="w-12 h-12 object-contain bg-white rounded-lg border p-0.5 shrink-0"
                     />
                     <div className="flex-1 min-w-0">
-                      <p className="font-bold text-slate-800 text-[11px] truncate">
-                        {img.title}
-                      </p>
-                      <p className="text-[10px] text-slate-500">Trang {img.page || 29} • Khối {img.grade}</p>
+                      <p className="font-bold text-slate-800 text-[11px] truncate">{img.title}</p>
+                      <p className="text-[10px] text-slate-500">Trang {img.page || 1} · Khối {img.grade}</p>
                     </div>
                   </div>
                 ))
