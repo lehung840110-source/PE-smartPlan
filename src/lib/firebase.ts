@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged,
   User,
@@ -148,6 +150,30 @@ export const DEFAULT_UI_VISIBILITY: UiVisibilityConfig = {
   bannerSubtitle: 'Mẫu 2 cột CV 2345 chuẩn · Đồng bộ Cloud & Google Drive · Sản xuất học liệu Ảnh & Video AI',
 };
 
+export interface FeatureFlagsConfig {
+  enableAiMediaStudio: boolean;
+  enableDriveSync: boolean;
+  enableWordPdfExport: boolean;
+  enableLessonImport: boolean;
+  enableLearningResources: boolean;
+  enableColumnCustomizer: boolean;
+  enforceWeeklyQuota: boolean;
+  defaultWeeklyLimit: number;
+  maintenanceNotice: string;
+}
+
+export const DEFAULT_FEATURE_FLAGS: FeatureFlagsConfig = {
+  enableAiMediaStudio: true,
+  enableDriveSync: true,
+  enableWordPdfExport: true,
+  enableLessonImport: true,
+  enableLearningResources: true,
+  enableColumnCustomizer: true,
+  enforceWeeklyQuota: true,
+  defaultWeeklyLimit: 4,
+  maintenanceNotice: '',
+};
+
 export interface UserProfileRecord {
   uid: string;
   email: string;
@@ -155,6 +181,9 @@ export interface UserProfileRecord {
   photoURL?: string;
   role: 'admin' | 'teacher';
   schoolName?: string;
+  phone?: string;
+  adminNote?: string;
+  isBlocked?: boolean;
   deviceType: 'desktop' | 'mobile' | 'tablet';
   lastDeviceLabel?: string;
   loginCount: number;
@@ -248,6 +277,76 @@ export function getTodayDateKey(): string {
   return `${y}-${m}-${d}`;
 }
 
+export interface AuthErrorDiagnostic {
+  code: string;
+  title: string;
+  message: string;
+  needsAuthorizedDomain: boolean;
+  canTryRedirect: boolean;
+  currentHost: string;
+  firebaseProjectId: string;
+  firebaseConsoleUrl: string;
+}
+
+export function parseFirebaseAuthError(error: unknown): AuthErrorDiagnostic {
+  const errObj = error as { code?: string; message?: string } | null;
+  const code = errObj?.code || '';
+  const rawMsg = errObj?.message || (error instanceof Error ? error.message : String(error));
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const projectId = firebaseConfig.projectId || 'spheric-palace-00z9n';
+  const firebaseConsoleUrl = `https://console.firebase.google.com/project/${projectId}/authentication/settings`;
+
+  if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
+    return {
+      code: 'auth/unauthorized-domain',
+      title: 'Tên miền Vercel chưa được cấp phép trong Firebase Authentication',
+      message: `Tên miền "${currentHost}" chưa nằm trong danh sách Authorized domains của dự án Firebase (${projectId}). Hãy thêm "${currentHost}" vào Firebase Console -> Authentication -> Settings -> Authorized domains rồi đăng nhập lại.`,
+      needsAuthorizedDomain: true,
+      canTryRedirect: false,
+      currentHost,
+      firebaseProjectId: projectId,
+      firebaseConsoleUrl,
+    };
+  }
+
+  if (code === 'auth/popup-blocked' || rawMsg.includes('popup-blocked')) {
+    return {
+      code: 'auth/popup-blocked',
+      title: 'Trình duyệt đang chặn cửa sổ đăng nhập Google',
+      message: 'Vui lòng cho phép cửa sổ bật lên (Pop-up) hoặc bấm nút "Đăng nhập kiểu chuyển trang" bên dưới.',
+      needsAuthorizedDomain: false,
+      canTryRedirect: true,
+      currentHost,
+      firebaseProjectId: projectId,
+      firebaseConsoleUrl,
+    };
+  }
+
+  if (code === 'auth/operation-not-allowed') {
+    return {
+      code: 'auth/operation-not-allowed',
+      title: 'Chưa bật phương thức Google Sign-In trên Firebase',
+      message: `Vào Firebase Console (${projectId}) -> Authentication -> Sign-in method và bật nhà cung cấp Google.`,
+      needsAuthorizedDomain: false,
+      canTryRedirect: false,
+      currentHost,
+      firebaseProjectId: projectId,
+      firebaseConsoleUrl,
+    };
+  }
+
+  return {
+    code: code || 'auth/unknown',
+    title: 'Đăng nhập Google chưa hoàn tất',
+    message: rawMsg || 'Không thể kết nối xác thực Google lúc này. Vui lòng thử lại.',
+    needsAuthorizedDomain: false,
+    canTryRedirect: true,
+    currentHost,
+    firebaseProjectId: projectId,
+    firebaseConsoleUrl,
+  };
+}
+
 function buildGoogleProvider(includeDriveScope: boolean): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
   if (includeDriveScope) {
@@ -257,7 +356,7 @@ function buildGoogleProvider(includeDriveScope: boolean): GoogleAuthProvider {
   return provider;
 }
 
-export async function signInWithGoogle(includeDriveScope = true): Promise<{
+export async function signInWithGoogle(includeDriveScope = false): Promise<{
   user: User;
   driveAccessToken: string | null;
 }> {
@@ -269,8 +368,28 @@ export async function signInWithGoogle(includeDriveScope = true): Promise<{
     cachedDriveAccessToken = accessToken;
     cachedDriveTokenExpiry = Date.now() + 50 * 60 * 1000;
   }
-  await syncUserProfileOnLogin(result.user);
   return { user: result.user, driveAccessToken: accessToken };
+}
+
+export async function signInWithGoogleRedirect(includeDriveScope = false): Promise<void> {
+  const provider = buildGoogleProvider(includeDriveScope);
+  await signInWithRedirect(auth, provider);
+}
+
+export async function consumeGoogleRedirectResult(): Promise<User | null> {
+  try {
+    const result = await getRedirectResult(auth);
+    if (!result) return null;
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (credential?.accessToken) {
+      cachedDriveAccessToken = credential.accessToken;
+      cachedDriveTokenExpiry = Date.now() + 50 * 60 * 1000;
+    }
+    return result.user;
+  } catch (err) {
+    console.warn('Redirect sign-in notice:', err);
+    return null;
+  }
 }
 
 export async function requestDriveAccessToken(): Promise<string> {
@@ -285,13 +404,13 @@ export async function requestDriveAccessToken(): Promise<string> {
   }
   cachedDriveAccessToken = token;
   cachedDriveTokenExpiry = Date.now() + 50 * 60 * 1000;
-  await syncUserProfileOnLogin(result.user);
   return token;
 }
 
 export async function signOutGoogle(): Promise<void> {
   const uid = auth.currentUser?.uid;
   clearCachedDriveAccessToken();
+  syncedSessionUids.clear();
   if (uid) {
     try {
       const userRef = doc(db, 'users', uid);
@@ -313,12 +432,16 @@ export function subscribeAuth(callback: (user: User | null) => void): () => void
   return onAuthStateChanged(auth, callback);
 }
 
+const syncedSessionUids = new Set<string>();
+
 export async function syncUserProfileOnLogin(
   user: User,
   schoolName?: string,
   currentTab?: string
 ): Promise<UserProfileRecord | null> {
   if (!user.uid || !user.email || !user.emailVerified) return null;
+  if (syncedSessionUids.has(user.uid)) return null;
+  syncedSessionUids.add(user.uid);
   const userPath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   const device = detectDeviceInfo();
@@ -328,6 +451,8 @@ export async function syncUserProfileOnLogin(
   try {
     const snap = await getDoc(userRef);
     if (!snap.exists()) {
+      const flags = await loadFeatureFlags();
+      const teacherDefaultLimit = Math.min(12, Math.max(1, Number(flags.defaultWeeklyLimit) || 4));
       const newProfile = {
         uid: user.uid,
         email: user.email,
@@ -340,7 +465,7 @@ export async function syncUserProfileOnLogin(
         loginCount: 1,
         createdPlansCount: 0,
         exportedCount: 0,
-        weeklyLimit: admin ? 999 : 4,
+        weeklyLimit: admin ? 999 : teacherDefaultLimit,
         weeksUsed: 0,
         currentTab: (currentTab || 'Xem trước & In').slice(0, 80),
         activeDomain: domain.slice(0, 160),
@@ -363,7 +488,7 @@ export async function syncUserProfileOnLogin(
       const existingData = snap.data() as UserProfileRecord;
       const nextLoginCount = (existingData.loginCount || 0) + 1;
       await updateDoc(userRef, {
-        displayName: (user.displayName || existingData.displayName || 'Giáo viên').slice(0, 120),
+        displayName: (existingData.displayName || user.displayName || 'Giáo viên').slice(0, 120),
         photoURL: (user.photoURL || existingData.photoURL || '').slice(0, 500),
         deviceType: device.deviceType,
         lastDeviceLabel: device.label.slice(0, 160),
@@ -592,16 +717,106 @@ export async function fetchAdminDashboardData(): Promise<{
   }
 }
 
-export async function updateAdminUserFlags(
-  targetUid: string,
-  patch: Partial<Pick<UserProfileRecord, 'thankYouSent' | 'thankYouSentAt' | 'hasReplied' | 'weeklyLimit' | 'schoolName'>>
-): Promise<void> {
-  const path = `users/${targetUid}`;
+export async function loadFeatureFlags(): Promise<FeatureFlagsConfig> {
+  const path = 'appConfig/featureFlags';
   try {
-    await updateDoc(doc(db, 'users', targetUid), {
-      ...patch,
+    const snap = await getDoc(doc(db, 'appConfig', 'featureFlags'));
+    if (!snap.exists()) return DEFAULT_FEATURE_FLAGS;
+    return {
+      ...DEFAULT_FEATURE_FLAGS,
+      ...(snap.data() as Partial<FeatureFlagsConfig>),
+    };
+  } catch (error) {
+    console.warn('Feature flags load notice:', path, error);
+    return DEFAULT_FEATURE_FLAGS;
+  }
+}
+
+export async function saveFeatureFlags(flags: FeatureFlagsConfig): Promise<void> {
+  const path = 'appConfig/featureFlags';
+  try {
+    await setDoc(doc(db, 'appConfig', 'featureFlags'), {
+      enableAiMediaStudio: Boolean(flags.enableAiMediaStudio),
+      enableDriveSync: Boolean(flags.enableDriveSync),
+      enableWordPdfExport: Boolean(flags.enableWordPdfExport),
+      enableLessonImport: Boolean(flags.enableLessonImport),
+      enableLearningResources: Boolean(flags.enableLearningResources),
+      enableColumnCustomizer: Boolean(flags.enableColumnCustomizer),
+      enforceWeeklyQuota: Boolean(flags.enforceWeeklyQuota),
+      defaultWeeklyLimit: Math.min(999, Math.max(1, Number(flags.defaultWeeklyLimit) || 4)),
+      maintenanceNotice: (flags.maintenanceNotice || '').slice(0, 300),
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadCurrentUserProfile(uid: string): Promise<UserProfileRecord | null> {
+  const path = `users/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    return snap.data() as UserProfileRecord;
+  } catch (error) {
+    console.warn('Load current user profile notice:', path, error);
+    return null;
+  }
+}
+
+export async function updateAdminUserFlags(
+  targetUid: string,
+  patch: Partial<
+    Pick<
+      UserProfileRecord,
+      | 'displayName'
+      | 'schoolName'
+      | 'phone'
+      | 'adminNote'
+      | 'isBlocked'
+      | 'thankYouSent'
+      | 'thankYouSentAt'
+      | 'hasReplied'
+      | 'weeklyLimit'
+      | 'weeksUsed'
+    >
+  >
+): Promise<void> {
+  const path = `users/${targetUid}`;
+  const cleanPatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (typeof patch.displayName === 'string' && patch.displayName.trim()) {
+    cleanPatch.displayName = patch.displayName.trim().slice(0, 120);
+  }
+  if (typeof patch.schoolName === 'string') {
+    cleanPatch.schoolName = patch.schoolName.trim().slice(0, 160);
+  }
+  if (typeof patch.phone === 'string') {
+    cleanPatch.phone = patch.phone.trim().slice(0, 32);
+  }
+  if (typeof patch.adminNote === 'string') {
+    cleanPatch.adminNote = patch.adminNote.trim().slice(0, 400);
+  }
+  if (typeof patch.isBlocked === 'boolean') {
+    cleanPatch.isBlocked = patch.isBlocked;
+  }
+  if (typeof patch.thankYouSent === 'boolean') {
+    cleanPatch.thankYouSent = patch.thankYouSent;
+  }
+  if (typeof patch.thankYouSentAt === 'string') {
+    cleanPatch.thankYouSentAt = patch.thankYouSentAt.slice(0, 64);
+  }
+  if (typeof patch.hasReplied === 'boolean') {
+    cleanPatch.hasReplied = patch.hasReplied;
+  }
+  if (typeof patch.weeklyLimit === 'number' && !Number.isNaN(patch.weeklyLimit)) {
+    cleanPatch.weeklyLimit = Math.min(9999, Math.max(1, Math.round(patch.weeklyLimit)));
+  }
+  if (typeof patch.weeksUsed === 'number' && !Number.isNaN(patch.weeksUsed)) {
+    cleanPatch.weeksUsed = Math.min(9999, Math.max(0, Math.round(patch.weeksUsed)));
+  }
+
+  try {
+    await updateDoc(doc(db, 'users', targetUid), cleanPatch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

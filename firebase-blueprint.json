@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated teacher or admin profile with real device, login, creation, export, quota, and thank-you email tracking.",
+      "description": "Authenticated teacher or admin profile with real device, login, creation, export, quota, contact info, and thank-you email tracking.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
@@ -11,6 +11,9 @@
         "photoURL": { "type": "string", "maxLength": 500 },
         "role": { "type": "string", "enum": ["admin", "teacher"] },
         "schoolName": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "isBlocked": { "type": "boolean" },
         "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tablet"] },
         "lastDeviceLabel": { "type": "string", "maxLength": 160 },
         "loginCount": { "type": "number" },
@@ -44,6 +47,34 @@
         "isOnline",
         "createdAt",
         "lastLoginAt",
+        "updatedAt"
+      ]
+    },
+    "FeatureFlagsConfig": {
+      "title": "FeatureFlagsConfig",
+      "description": "Global Admin-controlled feature toggles and default quota settings for regular users.",
+      "type": "object",
+      "properties": {
+        "enableAiMediaStudio": { "type": "boolean" },
+        "enableDriveSync": { "type": "boolean" },
+        "enableWordPdfExport": { "type": "boolean" },
+        "enableLessonImport": { "type": "boolean" },
+        "enableLearningResources": { "type": "boolean" },
+        "enableColumnCustomizer": { "type": "boolean" },
+        "enforceWeeklyQuota": { "type": "boolean" },
+        "defaultWeeklyLimit": { "type": "number" },
+        "maintenanceNotice": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enableAiMediaStudio",
+        "enableDriveSync",
+        "enableWordPdfExport",
+        "enableLessonImport",
+        "enableLearningResources",
+        "enableColumnCustomizer",
+        "enforceWeeklyQuota",
+        "defaultWeeklyLimit",
         "updatedAt"
       ]
     },
@@ -139,6 +170,10 @@
     }
   },
   "firestore": {
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/FeatureFlagsConfig" },
+      "description": "Global Admin-managed feature toggles for users."
+    },
     "/users/{uid}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Authenticated user profile and usage statistics."

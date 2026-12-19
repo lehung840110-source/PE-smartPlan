@@ -10,6 +10,7 @@ import { MasterPlanItem } from '../data/masterTemplateTuan8';
 import { SUBJECTS_LIST } from '../data/multiSubjectData';
 import {
   ActivityLogRecord,
+  FeatureFlagsConfig,
   UserProfileRecord,
   getTodayDateKey,
   isUserAdmin,
@@ -35,7 +36,15 @@ import {
   Monitor,
   Settings,
   BarChart3,
-  LogIn,
+  SlidersHorizontal,
+  Edit3,
+  Crown,
+  Lock,
+  Unlock,
+  Phone,
+  Building2,
+  StickyNote,
+  Megaphone,
 } from 'lucide-react';
 
 interface AdminPanelModalProps {
@@ -47,6 +56,8 @@ interface AdminPanelModalProps {
   adminLogs: ActivityLogRecord[];
   isLoadingAdminStats: boolean;
   onRefreshAdminStats: () => Promise<void>;
+  featureFlags: FeatureFlagsConfig;
+  onSaveFeatureFlags: (next: FeatureFlagsConfig) => Promise<void>;
   schoolSettings: SchoolSettings;
   onSaveSchoolSettings: (next: SchoolSettings) => void;
   images: SgkImageItem[];
@@ -65,17 +76,28 @@ interface AdminPanelModalProps {
   showToast: (msg: string) => void;
 }
 
-type AdminFilterType = 'all' | 'unsent' | 'sent' | 'replied' | 'mobile' | 'near_limit' | 'today';
+type AdminFilterType = 'all' | 'unsent' | 'sent' | 'replied' | 'mobile' | 'near_limit' | 'today' | 'vip';
+
+interface UserEditDraft {
+  displayName: string;
+  schoolName: string;
+  phone: string;
+  adminNote: string;
+  weeklyLimit: number;
+  weeksUsed: number;
+  isBlocked: boolean;
+}
 
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   isOpen,
   onClose,
   user,
-  onSignInGoogle,
   adminUsers,
   adminLogs,
   isLoadingAdminStats,
   onRefreshAdminStats,
+  featureFlags,
+  onSaveFeatureFlags,
   schoolSettings,
   onSaveSchoolSettings,
   images,
@@ -97,24 +119,36 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     return 'large';
   });
 
-  const [activeSection, setActiveSection] = useState<'cloud_stats' | 'school_config'>('cloud_stats');
+  const [activeSection, setActiveSection] = useState<'cloud_stats' | 'feature_flags' | 'school_config'>('cloud_stats');
   const [filterType, setFilterType] = useState<AdminFilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [gmailNotice, setGmailNotice] = useState<string | null>(null);
   const [formSettings, setFormSettings] = useState<SchoolSettings>(schoolSettings);
+  const [draftFlags, setDraftFlags] = useState<FeatureFlagsConfig>(featureFlags);
+  const [isSavingFlags, setIsSavingFlags] = useState(false);
+
+  // Inline user info & quota editor state
+  const [editingUid, setEditingUid] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<UserEditDraft | null>(null);
+  const [isSavingUser, setIsSavingUser] = useState(false);
 
   useEffect(() => {
     setFormSettings(schoolSettings);
   }, [schoolSettings, isOpen]);
 
   useEffect(() => {
-    if (isOpen && isUserAdmin(user)) {
-      void onRefreshAdminStats();
-    }
-  }, [isOpen, user]);
+    setDraftFlags(featureFlags);
+  }, [featureFlags, isOpen]);
 
   const isAdmin = isUserAdmin(user);
+
+  useEffect(() => {
+    if (isOpen && isAdmin) {
+      void onRefreshAdminStats();
+    }
+  }, [isOpen, isAdmin]);
+
   const todayKey = getTodayDateKey();
 
   const stats = useMemo(() => {
@@ -127,8 +161,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     const totalExported = adminUsers.reduce((acc, u) => acc + (u.exportedCount || 0), 0);
     const onlineCount = adminUsers.filter((u) => u.isOnline).length;
     const nearLimitUsers = adminUsers.filter(
-      (u) => u.role !== 'admin' && (u.weeklyLimit || 4) - (u.weeksUsed || 0) <= 1
+      (u) =>
+        u.role !== 'admin' &&
+        (u.weeklyLimit || 4) < 900 &&
+        (u.weeklyLimit || 4) - (u.weeksUsed || 0) <= 1
     );
+    const vipUsers = adminUsers.filter((u) => u.role !== 'admin' && (u.weeklyLimit || 4) >= 35);
 
     const nonAdminUsers = adminUsers.filter((u) => u.role !== 'admin');
     const sentUsers = nonAdminUsers.filter((u) => u.thankYouSent);
@@ -164,6 +202,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       totalExported,
       onlineCount,
       nearLimitCount: nearLimitUsers.length,
+      vipCount: vipUsers.length,
       nonAdminCount: nonAdminUsers.length,
       sentUsers,
       unsentUsers,
@@ -183,15 +222,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         if (filterType === 'sent' && !u.thankYouSent) return false;
         if (filterType === 'replied' && !u.hasReplied) return false;
         if (filterType === 'mobile' && u.deviceType === 'desktop') return false;
+        if (filterType === 'vip' && (u.role === 'admin' || (u.weeklyLimit || 4) < 35)) return false;
         if (
           filterType === 'near_limit' &&
-          (u.role === 'admin' || (u.weeklyLimit || 4) - (u.weeksUsed || 0) > 1)
+          (u.role === 'admin' || (u.weeklyLimit || 4) >= 900 || (u.weeklyLimit || 4) - (u.weeksUsed || 0) > 1)
         ) {
           return false;
         }
         if (filterType === 'today' && !stats.todayUids.has(u.uid)) return false;
         if (q) {
-          const hay = `${u.displayName} ${u.email} ${u.schoolName || ''} ${u.lastDeviceLabel || ''}`.toLowerCase();
+          const hay = `${u.displayName} ${u.email} ${u.schoolName || ''} ${u.phone || ''} ${u.adminNote || ''} ${u.lastDeviceLabel || ''}`.toLowerCase();
           return hay.includes(q);
         }
         return true;
@@ -203,7 +243,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       });
   }, [adminUsers, filterType, searchQuery, stats.todayUids]);
 
-  if (!isOpen) return null;
+  // STRICT ADMIN-ONLY GUARD: Non-admin accounts NEVER render this modal
+  if (!isOpen || !isAdmin) return null;
 
   const setAndSaveZoom = (next: 'normal' | 'large' | 'xlarge') => {
     setZoomLevel(next);
@@ -228,8 +269,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       ? 'w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-base font-medium bg-white focus:border-emerald-600 focus:outline-hidden'
       : 'w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-medium bg-white focus:border-emerald-600 focus:outline-hidden';
 
-  const buildThankYouBody = (teacherName: string) =>
-    `Kính chào thầy/cô ${teacherName},\n\nTrân trọng cảm ơn thầy/cô đã đăng nhập và trải nghiệm phần mềm Smart Plan 2.0 (Hỗ trợ soạn Kế hoạch bài dạy 5 bộ môn chuẩn GDPT 2018 - CV 2345).\n\nNếu cần hỗ trợ thêm về mẫu giáo án 2 cột, đồng bộ Google Drive hoặc mở rộng lượt sử dụng, thầy/cô cứ phản hồi lại thư này nhé.\n\nTrân trọng,\nBan Quản Trị Smart Plan 2.0`;
+  const buildThankYouBody = (teacherName: string, limitWeeks?: number) => {
+    const quotaText =
+      limitWeeks && limitWeeks >= 900
+        ? 'Tài khoản của thầy/cô đã được cấp quyền VIP (Không giới hạn số tuần sử dụng).'
+        : limitWeeks && limitWeeks > 4
+        ? `Tài khoản của thầy/cô đã được mở hạn mức sử dụng lên ${limitWeeks} tuần.`
+        : 'Tài khoản của thầy/cô đang có hạn mức trải nghiệm tiêu chuẩn 4 tuần.';
+    return `Kính chào thầy/cô ${teacherName},\n\nTrân trọng cảm ơn thầy/cô đã đăng nhập và trải nghiệm phần mềm Smart Plan 2.0 (Hỗ trợ soạn Kế hoạch bài dạy 5 bộ môn chuẩn GDPT 2018 - CV 2345: Âm nhạc, Mỹ thuật, Lịch sử & Địa lí, Tự nhiên & Xã hội, Đạo đức).\n\n${quotaText}\nNếu cần hỗ trợ thêm về mẫu giáo án 2 cột, đồng bộ Google Drive hoặc mở rộng hạn mức sử dụng, thầy/cô cứ phản hồi lại thư này nhé.\n\nTrân trọng,\nBan Quản Trị Smart Plan 2.0`;
+  };
 
   const handleOpenGmailCompose = async (targetUsers: UserProfileRecord[]) => {
     if (targetUsers.length === 0) {
@@ -241,14 +289,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     const subject = encodeURIComponent('[Smart Plan 2.0] Trân trọng cảm ơn thầy/cô đã sử dụng phần mềm');
     const body = encodeURIComponent(
       targetUsers.length === 1
-        ? buildThankYouBody(first.displayName)
+        ? buildThankYouBody(first.displayName, first.weeklyLimit)
         : buildThankYouBody('Quý thầy/cô')
     );
     const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
       recipients
     )}&su=${subject}&body=${body}`;
 
-    // Open Gmail Web in a new tab via anchor click (avoids window.open restriction)
     const a = document.createElement('a');
     a.href = gmailUrl;
     a.target = '_blank';
@@ -274,16 +321,26 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     showToast(noticeMsg);
   };
 
-  const handleCopyZaloMessage = () => {
-    const msg = `Trân trọng cảm ơn quý thầy/cô đã đồng hành cùng Smart Plan 2.0 (Âm nhạc · Mỹ thuật · Lịch sử & Địa lí · TN&XH · Đạo đức chuẩn GDPT 2018). Chúc quý thầy/cô soạn giảng nhẹ nhàng và hiệu quả!`;
+  const handleCopyZaloMessage = (target?: UserProfileRecord) => {
+    const msg = target
+      ? `Chào thầy/cô ${target.displayName}! Trân trọng cảm ơn thầy/cô đã đồng hành cùng Smart Plan 2.0 (5 bộ môn GDPT 2018 chuẩn CV 2345). ${
+          (target.weeklyLimit || 4) >= 900
+            ? 'Tài khoản của thầy/cô đã được mở VIP không giới hạn tuần sử dụng.'
+            : `Hạn mức hiện tại của thầy/cô là ${target.weeklyLimit || 4} tuần.`
+        } Chúc thầy/cô soạn giảng nhẹ nhàng và hiệu quả!`
+      : `Trân trọng cảm ơn quý thầy/cô đã đồng hành cùng Smart Plan 2.0 (Âm nhạc · Mỹ thuật · Lịch sử & Địa lí · TN&XH · Đạo đức chuẩn GDPT 2018). Chúc quý thầy/cô soạn giảng nhẹ nhàng và hiệu quả!`;
     navigator.clipboard?.writeText(msg).then(() => {
-      showToast('Đã chép mẫu tin nhắn cảm ơn Zalo vào bộ nhớ tạm!');
+      showToast(
+        target
+          ? `Đã chép tin nhắn Zalo cảm ơn cho ${target.displayName}!`
+          : 'Đã chép mẫu tin nhắn cảm ơn Zalo vào bộ nhớ tạm!'
+      );
     });
   };
 
   const handleToggleUserFlag = async (
     target: UserProfileRecord,
-    field: 'thankYouSent' | 'hasReplied'
+    field: 'thankYouSent' | 'hasReplied' | 'isBlocked'
   ) => {
     const nextVal = !target[field];
     await updateAdminUserFlags(target.uid, {
@@ -291,14 +348,97 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       ...(field === 'thankYouSent' && nextVal ? { thankYouSentAt: new Date().toISOString() } : {}),
     });
     await onRefreshAdminStats();
-    showToast(`Đã cập nhật trạng thái cho ${target.displayName}!`);
+    const label =
+      field === 'thankYouSent'
+        ? nextVal
+          ? 'Đã gửi thư cảm ơn'
+          : 'Chưa gửi thư cảm ơn'
+        : field === 'hasReplied'
+        ? nextVal
+          ? 'Đã phản hồi / góp ý'
+          : 'Bỏ đánh dấu phản hồi'
+        : nextVal
+        ? 'Đã khóa tài khoản'
+        : 'Đã mở khóa tài khoản';
+    showToast(`${target.displayName}: ${label}!`);
   };
 
-  const handleGrantMoreWeeks = async (target: UserProfileRecord) => {
-    const nextLimit = (target.weeklyLimit || 4) + 4;
-    await updateAdminUserFlags(target.uid, { weeklyLimit: nextLimit });
+  const handleQuickQuotaUpdate = async (
+    target: UserProfileRecord,
+    mode: 'plus4' | 'year35' | 'vip' | 'reset4'
+  ) => {
+    const currentLimit = target.weeklyLimit || 4;
+    let patch: { weeklyLimit: number; weeksUsed?: number };
+    let msg = '';
+
+    if (mode === 'plus4') {
+      const nextLimit = currentLimit >= 900 ? 999 : currentLimit + 4;
+      patch = { weeklyLimit: nextLimit };
+      msg = `Đã cộng thêm +4 tuần cho ${target.displayName} (Tổng hạn mức: ${nextLimit} tuần)!`;
+    } else if (mode === 'year35') {
+      patch = { weeklyLimit: 35 };
+      msg = `Đã mở hạn mức cả năm học (35 tuần) cho ${target.displayName}!`;
+    } else if (mode === 'vip') {
+      patch = { weeklyLimit: 999 };
+      msg = `Đã cấp quyền VIP (Không giới hạn tuần) cho ${target.displayName}!`;
+    } else {
+      patch = { weeklyLimit: 4, weeksUsed: 0 };
+      msg = `Đã đặt lại hạn mức chuẩn 4 tuần (đã dùng 0) cho ${target.displayName}!`;
+    }
+
+    await updateAdminUserFlags(target.uid, patch);
     await onRefreshAdminStats();
-    showToast(`Đã cấp thêm 4 tuần cho ${target.displayName} (Tổng giới hạn: ${nextLimit} tuần)!`);
+    showToast(msg);
+  };
+
+  const startEditingUser = (u: UserProfileRecord) => {
+    setEditingUid(u.uid);
+    setEditDraft({
+      displayName: u.displayName || '',
+      schoolName: u.schoolName || '',
+      phone: u.phone || '',
+      adminNote: u.adminNote || '',
+      weeklyLimit: u.weeklyLimit || 4,
+      weeksUsed: u.weeksUsed || 0,
+      isBlocked: Boolean(u.isBlocked),
+    });
+  };
+
+  const handleSaveUserEdit = async (targetUid: string) => {
+    if (!editDraft) return;
+    setIsSavingUser(true);
+    try {
+      await updateAdminUserFlags(targetUid, {
+        displayName: editDraft.displayName,
+        schoolName: editDraft.schoolName,
+        phone: editDraft.phone,
+        adminNote: editDraft.adminNote,
+        weeklyLimit: Number(editDraft.weeklyLimit) || 4,
+        weeksUsed: Math.max(0, Number(editDraft.weeksUsed) || 0),
+        isBlocked: editDraft.isBlocked,
+      });
+      await onRefreshAdminStats();
+      setEditingUid(null);
+      setEditDraft(null);
+      showToast('Đã cập nhật thông tin và hạn mức người dùng lên Cloud!');
+    } catch {
+      showToast('Không thể cập nhật thông tin người dùng. Vui lòng thử lại.');
+    } finally {
+      setIsSavingUser(false);
+    }
+  };
+
+  const handleSaveFlagsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingFlags(true);
+    try {
+      await onSaveFeatureFlags(draftFlags);
+      showToast('Đã lưu và áp dụng ngay cấu hình Bật/Tắt tính năng cho người dùng!');
+    } catch {
+      showToast('Không thể lưu cấu hình tính năng lên Cloud.');
+    } finally {
+      setIsSavingFlags(false);
+    }
   };
 
   const handleSaveInfo = (e: React.FormEvent) => {
@@ -350,6 +490,48 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setSelectedUids(allSelected ? [] : unsentIds);
   };
 
+  const FEATURE_TOGGLE_ITEMS: Array<{
+    key: keyof Omit<FeatureFlagsConfig, 'defaultWeeklyLimit' | 'maintenanceNotice'>;
+    title: string;
+    desc: string;
+  }> = [
+    {
+      key: 'enableAiMediaStudio',
+      title: 'Xưởng Sản Xuất Ảnh & Video AI',
+      desc: 'Cho phép giáo viên mở công cụ tạo hình ảnh minh họa SGK và video bài giảng AI.',
+    },
+    {
+      key: 'enableDriveSync',
+      title: 'Sao Lưu & Đồng Bộ Google Drive',
+      desc: 'Cho phép giáo viên sao lưu dữ liệu và đồng bộ giáo án trực tiếp lên Google Drive.',
+    },
+    {
+      key: 'enableLearningResources',
+      title: 'Kho Học Liệu Số 5 Bộ Môn',
+      desc: 'Hiển thị nút Kho Học Liệu trong thanh công cụ và menu bên trái cho giáo viên.',
+    },
+    {
+      key: 'enableLessonImport',
+      title: 'Nạp File Giáo Án (.docx / .pdf)',
+      desc: 'Cho phép giáo viên nhập file giáo án có sẵn từ máy tính vào trình soạn thảo.',
+    },
+    {
+      key: 'enableWordPdfExport',
+      title: 'Xuất Word (.doc) & In / Lưu PDF',
+      desc: 'Cho phép giáo viên tải xuống giáo án định dạng Word và in PDF ở Bước 6.',
+    },
+    {
+      key: 'enableColumnCustomizer',
+      title: 'Tùy Chọn Linh Hoạt Cột Giáo Án (2 / 3 / 4 cột)',
+      desc: 'Cho phép giáo viên tự bật/tắt cột Nội dung, Thời lượng, Sơ đồ ngoài mẫu 2 cột chuẩn CV 2345.',
+    },
+    {
+      key: 'enforceWeeklyQuota',
+      title: 'Kiểm Soát Hạn Mức Tuần Sử Dụng (Chuẩn PE SmartPlan)',
+      desc: 'Áp dụng giới hạn số tuần sử dụng đối với tài khoản thường chưa được Admin mở VIP hoặc cấp thêm.',
+    },
+  ];
+
   return (
     <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 flex items-center justify-center p-2 sm:p-4 no-print">
       <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[95vh]">
@@ -361,10 +543,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             </div>
             <div>
               <h2 className="font-extrabold text-lg sm:text-xl tracking-tight">
-                Thống Kê Thiết Bị, Lượt Tạo/Tải & Giới Hạn 4 Tuần (Cloud)
+                Quản Trị Hệ Thống · Tài Khoản, Tính Năng, Thư Cảm Ơn & Hạn Mức (Cloud)
               </h2>
               <p className="text-xs sm:text-sm text-emerald-100 tabular-nums">
-                {stats.totalLogins} lượt ĐN · {stats.mobileCount} Điện thoại/MTB · {stats.desktopCount} Máy tính · Đồng bộ Cloud trực tuyến
+                {stats.totalLogins} lượt ĐN · {stats.mobileCount} Điện thoại/MTB · {stats.desktopCount} Máy tính · Admin: {user?.email}
               </p>
             </div>
           </div>
@@ -401,17 +583,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </button>
             </div>
 
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => onRefreshAdminStats()}
-                disabled={isLoadingAdminStats}
-                className="px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className={`w-4 h-4 ${isLoadingAdminStats ? 'animate-spin' : ''}`} />
-                Cập nhật
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onRefreshAdminStats()}
+              disabled={isLoadingAdminStats}
+              className="px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${isLoadingAdminStats ? 'animate-spin' : ''}`} />
+              Cập nhật
+            </button>
 
             <button
               onClick={onClose}
@@ -423,9 +603,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </div>
         </div>
 
-        {/* Section Switcher Bar */}
+        {/* Section Switcher Bar (3 Tabs) */}
         <div className="px-5 py-2.5 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setActiveSection('cloud_stats')}
@@ -435,7 +615,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
               }`}
             >
-              <BarChart3 className="w-4 h-4" /> Thống Kê Truy Cập & Tài Khoản Cloud
+              <BarChart3 className="w-4 h-4" /> Thống Kê, Tài Khoản, Thư Cảm Ơn & Hạn Mức
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('feature_flags')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer ${
+                activeSection === 'feature_flags'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" /> Bật / Tắt Tính Năng Người Dùng
             </button>
             <button
               type="button"
@@ -452,316 +643,299 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
           <span className="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
             <Cloud className="w-4 h-4 text-emerald-600" />
-            Đã đồng bộ đa thiết bị (Điện thoại + Máy tính · {adminLogs.length} sự kiện Cloud)
+            Cloud trực tuyến ({adminUsers.length} TK · {adminLogs.length} sự kiện)
           </span>
         </div>
 
         {/* Body */}
         <div className={`p-5 overflow-y-auto flex-1 space-y-5 bg-slate-50 ${textScaleClass}`}>
-          {activeSection === 'cloud_stats' ? (
-            !isAdmin ? (
-              <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center space-y-4 max-w-xl mx-auto my-6">
-                <Shield className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h3 className="text-lg font-extrabold text-slate-900">
-                  Đăng Nhập Tài Khoản Quản Trị (Admin)
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Vui lòng đăng nhập bằng tài khoản Google quản trị viên (<strong>lehung840110@gmail.com</strong>) để xem thống kê thiết bị trực tuyến, biểu đồ 7 ngày và quản lý danh sách giáo viên.
-                </p>
-                <div className="flex justify-center gap-3">
-                  {!user && (
-                    <button
-                      type="button"
-                      onClick={onSignInGoogle}
-                      className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-sm font-bold flex items-center gap-2 cursor-pointer"
-                    >
-                      <LogIn className="w-4 h-4" /> Đăng nhập bằng Google
-                    </button>
-                  )}
+          {activeSection === 'cloud_stats' && (
+            <>
+              {/* Gmail Thank-you Toast Banner */}
+              {gmailNotice && (
+                <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center justify-between gap-2 text-sm font-semibold">
+                  <span className="flex items-center gap-2">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                    {gmailNotice}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setActiveSection('school_config')}
-                    className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-sm font-bold cursor-pointer"
+                    onClick={() => setGmailNotice(null)}
+                    className="p-1 text-emerald-700 hover:bg-emerald-100 rounded-lg cursor-pointer"
                   >
-                    Mở Cấu Hình Trường / BGH
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
+              )}
+
+              {/* Top 4 KPI Cards (Exact PE SmartPlan 2.0 Layout) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+                  <p className="text-xs font-bold text-slate-500">Đăng nhập hôm nay</p>
+                  <p className="text-3xl font-extrabold text-emerald-700 mt-1 tabular-nums">
+                    {stats.todayLogins}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                    Tổng: {stats.totalLogins} lượt · 7 ngày: {stats.last7Total}
+                  </p>
+                </div>
+
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+                  <p className="text-xs font-bold text-slate-500">Thiết bị đăng nhập</p>
+                  <p className="text-3xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                    {adminUsers.length}{' '}
+                    <span className="text-base font-bold text-slate-600">thiết bị</span>
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                    ĐT/MTB: {stats.mobileCount} · Máy tính: {stats.desktopCount}
+                  </p>
+                </div>
+
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+                  <p className="text-xs font-bold text-slate-500">Tổng Tạo & Tải về</p>
+                  <p className="text-3xl font-extrabold text-teal-700 mt-1 tabular-nums">
+                    {stats.totalCreated}{' '}
+                    <span className="text-slate-400 font-normal">/</span> {stats.totalExported}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                    {stats.totalCreated} lượt tạo · {stats.totalExported} lượt tải
+                  </p>
+                </div>
+
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+                  <p className="text-xs font-bold text-slate-500">Tài khoản & Hết lượt</p>
+                  <p className="text-3xl font-extrabold text-violet-700 mt-1 tabular-nums">
+                    {adminUsers.length}{' '}
+                    <span className="text-sm font-bold text-emerald-600">
+                      ({stats.onlineCount} online)
+                    </span>
+                  </p>
+                  <p className="text-xs text-rose-600 font-semibold mt-1 tabular-nums">
+                    Sắp/Hết hạn mức: {stats.nearLimitCount} TK · VIP/Năm: {stats.vipCount} TK
+                  </p>
+                </div>
               </div>
-            ) : (
-              <>
-                {/* Gmail Thank-you Toast Banner (exact match to PE SmartPlan 2.0 screenshot) */}
-                {gmailNotice && (
-                  <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center justify-between gap-2 text-sm font-semibold">
-                    <span className="flex items-center gap-2">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                      {gmailNotice}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setGmailNotice(null)}
-                      className="p-1 text-emerald-700 hover:bg-emerald-100 rounded-lg cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
 
-                {/* Top 4 KPI Cards (Exact PE SmartPlan 2.0 Layout) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-                    <p className="text-xs font-bold text-slate-500">Đăng nhập hôm nay</p>
-                    <p className="text-3xl font-extrabold text-emerald-700 mt-1 tabular-nums">
-                      {stats.todayLogins}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                      Tổng: {stats.totalLogins} lượt · 7 ngày: {stats.last7Total}
-                    </p>
-                  </div>
-
-                  <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-                    <p className="text-xs font-bold text-slate-500">Thiết bị đăng nhập</p>
-                    <p className="text-3xl font-extrabold text-slate-900 mt-1 tabular-nums">
-                      {adminUsers.length}{' '}
-                      <span className="text-base font-bold text-slate-600">thiết bị</span>
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                      ĐT/MTB: {stats.mobileCount} · Máy tính: {stats.desktopCount}
-                    </p>
-                  </div>
-
-                  <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-                    <p className="text-xs font-bold text-slate-500">Tổng Tạo & Tải về</p>
-                    <p className="text-3xl font-extrabold text-teal-700 mt-1 tabular-nums">
-                      {stats.totalCreated}{' '}
-                      <span className="text-slate-400 font-normal">/</span> {stats.totalExported}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                      {stats.totalCreated} lượt tạo · {stats.totalExported} lượt tải
-                    </p>
-                  </div>
-
-                  <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-                    <p className="text-xs font-bold text-slate-500">Tài khoản & Hết lượt</p>
-                    <p className="text-3xl font-extrabold text-violet-700 mt-1 tabular-nums">
-                      {adminUsers.length}{' '}
-                      <span className="text-sm font-bold text-emerald-600">
-                        ({stats.onlineCount} online)
-                      </span>
-                    </p>
-                    <p className="text-xs text-rose-600 font-semibold mt-1 tabular-nums">
-                      Sắp/Hết 4 tuần: {stats.nearLimitCount} TK
-                    </p>
-                  </div>
+              {/* 7-Day Login Detail Bar Chart */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-extrabold text-slate-900">
+                    Chi tiết lượt đăng nhập 7 ngày gần nhất
+                  </h3>
+                  <span className="text-xs font-bold text-emerald-700 tabular-nums">
+                    Tổng 7 ngày: {stats.last7Total} lượt
+                  </span>
                 </div>
+                <div className="grid grid-cols-7 gap-3 items-end h-28 pt-4">
+                  {stats.last7Days.map((day) => {
+                    const heightPct =
+                      day.count > 0 ? Math.max(16, Math.round((day.count / stats.maxDay) * 100)) : 8;
+                    return (
+                      <div key={day.key} className="flex flex-col items-center justify-end h-full gap-1">
+                        <span className="text-xs font-bold text-slate-700 tabular-nums">
+                          {day.count}
+                        </span>
+                        <div
+                          className={`w-10 max-w-full rounded-t-lg transition-all ${
+                            day.isToday ? 'bg-teal-700' : 'bg-teal-400'
+                          }`}
+                          style={{ height: `${heightPct}%` }}
+                        />
+                        <span
+                          className={`text-xs tabular-nums ${
+                            day.isToday ? 'font-extrabold text-teal-800' : 'text-slate-500'
+                          }`}
+                        >
+                          {day.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
-                {/* 7-Day Login Detail Bar Chart (Exact PE SmartPlan 2.0 Layout) */}
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-extrabold text-slate-900">
-                      Chi tiết lượt đăng nhập 7 ngày gần nhất
+              {/* Thank-You Email Management Section */}
+              <div className="bg-emerald-50/70 p-5 rounded-2xl border border-emerald-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-extrabold text-emerald-950 flex items-center gap-2">
+                      <Mail className="w-5 h-5 text-emerald-700" />
+                      Quản Lý Gửi Thư Cảm Ơn · Gửi Đồng Loạt & Kiểm Tra Phản Hồi Mail
                     </h3>
-                    <span className="text-xs font-bold text-emerald-700 tabular-nums">
-                      Tổng 7 ngày: {stats.last7Total} lượt
-                    </span>
+                    <p className="text-xs text-emerald-800 mt-0.5">
+                      Theo dõi tài khoản đã gửi / chưa gửi thư cảm ơn và gửi đồng loạt qua Gmail Web hoặc Zalo
+                    </p>
                   </div>
-                  <div className="grid grid-cols-7 gap-3 items-end h-28 pt-4">
-                    {stats.last7Days.map((day) => {
-                      const heightPct =
-                        day.count > 0 ? Math.max(16, Math.round((day.count / stats.maxDay) * 100)) : 8;
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onRefreshAdminStats()}
+                    className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Cập nhật trạng thái Mail
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenGmailCompose(stats.unsentUsers)}
+                    className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Gửi đồng loạt chưa gửi ({stats.unsentUsers.length} TK)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targets =
+                        selectedUids.length > 0
+                          ? adminUsers.filter((u) => selectedUids.includes(u.uid))
+                          : stats.unsentUsers;
+                      void handleOpenGmailCompose(targets);
+                    }}
+                    className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5" /> Soạn & Gửi Gmail Web ({selectedUids.length > 0 ? `${selectedUids.length} đã chọn` : 'Chưa gửi'})
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopyZaloMessage()}
+                    className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Chép mẫu Zalo
+                  </button>
+                </div>
+
+                {/* 3 Summary Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="bg-white p-3.5 rounded-xl border border-emerald-200">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-emerald-800">Đã gửi thư</span>
+                      <span className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                        {stats.sentUsers.length}/{stats.nonAdminCount} TK
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1 truncate">
+                      {stats.sentUsers.length > 0
+                        ? stats.sentUsers.map((u) => u.displayName).join(', ')
+                        : 'Chưa có tài khoản nào được đánh dấu'}
+                    </p>
+                  </div>
+
+                  <div className="bg-white p-3.5 rounded-xl border border-amber-200">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-amber-800">Chưa gửi thư</span>
+                      <span className="text-sm font-extrabold text-amber-700 tabular-nums">
+                        {stats.unsentUsers.length} TK
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1 truncate">
+                      {stats.unsentUsers.length > 0
+                        ? stats.unsentUsers.map((u) => u.displayName).join(', ')
+                        : 'Đã gửi đầy đủ tất cả giáo viên'}
+                    </p>
+                  </div>
+
+                  <div className="bg-white p-3.5 rounded-xl border border-blue-200">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-blue-800">Đã gửi mail / Góp ý</span>
+                      <span className="text-sm font-extrabold text-blue-700 tabular-nums">
+                        {stats.repliedUsers.length} TK
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1 truncate">
+                      {stats.repliedUsers.length > 0
+                        ? stats.repliedUsers.map((u) => u.displayName).join(', ')
+                        : 'Đánh dấu khi nhận được thư góp ý từ giáo viên'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Filter Tabs + Search + Real Accounts List with Inline Edit & Quota Unlocking */}
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { id: 'all', label: `Tất cả (${adminUsers.length})` },
+                    { id: 'unsent', label: `Chưa gửi (${stats.unsentUsers.length})` },
+                    { id: 'sent', label: `Đã gửi (${stats.sentUsers.length})` },
+                    { id: 'replied', label: `Đã phản hồi (${stats.repliedUsers.length})` },
+                    { id: 'near_limit', label: `Sắp/Hết hạn (${stats.nearLimitCount})` },
+                    { id: 'vip', label: `VIP / Cả năm (${stats.vipCount})` },
+                    { id: 'mobile', label: `ĐT (${stats.mobileCount})` },
+                    { id: 'today', label: `Hôm nay (${stats.todayUids.size})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setFilterType(tab.id as AdminFilterType)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        filterType === tab.id
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={
+                        stats.unsentUsers.length > 0 &&
+                        stats.unsentUsers.every((u) => selectedUids.includes(u.uid))
+                      }
+                      onChange={toggleSelectAllUnsent}
+                      className="rounded border-slate-300 text-emerald-600"
+                    />
+                    Chọn {stats.unsentUsers.length} chưa gửi
+                  </label>
+
+                  <div className="relative flex-1 min-w-[220px]">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Tìm tên, email, SĐT, trường học, ghi chú, thiết bị..."
+                      className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
+                    />
+                  </div>
+                </div>
+
+                {/* User Rows */}
+                {filteredUsers.length === 0 ? (
+                  <div className="p-6 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
+                    Không có tài khoản nào khớp bộ lọc hiện tại.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredUsers.map((u) => {
+                      const limitWeeks = u.weeklyLimit || 4;
+                      const usedWeeks = u.weeksUsed || 0;
+                      const isVip = limitWeeks >= 900;
+                      const remaining = Math.max(0, limitWeeks - usedWeeks);
+                      const isChecked = selectedUids.includes(u.uid);
+                      const isEditing = editingUid === u.uid && editDraft !== null;
+
                       return (
-                        <div key={day.key} className="flex flex-col items-center justify-end h-full gap-1">
-                          <span className="text-xs font-bold text-slate-700 tabular-nums">
-                            {day.count}
-                          </span>
-                          <div
-                            className={`w-10 max-w-full rounded-t-lg transition-all ${
-                              day.isToday ? 'bg-teal-700' : 'bg-teal-400'
-                            }`}
-                            style={{ height: `${heightPct}%` }}
-                          />
-                          <span
-                            className={`text-xs tabular-nums ${
-                              day.isToday ? 'font-extrabold text-teal-800' : 'text-slate-500'
-                            }`}
-                          >
-                            {day.label}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Thank-You Email Management Section (Exact PE SmartPlan 2.0 Layout) */}
-                <div className="bg-emerald-50/70 p-5 rounded-2xl border border-emerald-200 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="font-extrabold text-emerald-950 flex items-center gap-2">
-                        <Mail className="w-5 h-5 text-emerald-700" />
-                        Quản Lý Gửi Thư Cảm Ơn · Gửi Đồng Loạt & Kiểm Tra Phản Hồi Mail
-                      </h3>
-                      <p className="text-xs text-emerald-800 mt-0.5">
-                        Theo dõi tài khoản đã gửi / chưa gửi thư cảm ơn và gửi đồng loạt qua Gmail Web hoặc Zalo
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Action Buttons Row */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onRefreshAdminStats()}
-                      className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" /> Cập nhật trạng thái Mail
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleOpenGmailCompose(stats.unsentUsers)}
-                      className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Send className="w-3.5 h-3.5" /> Gửi đồng loạt chưa gửi ({stats.unsentUsers.length} TK)
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targets =
-                          selectedUids.length > 0
-                            ? adminUsers.filter((u) => selectedUids.includes(u.uid))
-                            : stats.unsentUsers;
-                        void handleOpenGmailCompose(targets);
-                      }}
-                      className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-900 border border-emerald-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Mail className="w-3.5 h-3.5" /> Soạn & Gửi Gmail Web
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleCopyZaloMessage}
-                      className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Copy className="w-3.5 h-3.5" /> Chép Zalo
-                    </button>
-                  </div>
-
-                  {/* 3 Summary Cards: Đã gửi / Chưa gửi / Đã phản hồi */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="bg-white p-3.5 rounded-xl border border-emerald-200">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-emerald-800">Đã gửi thư</span>
-                        <span className="text-sm font-extrabold text-emerald-700 tabular-nums">
-                          {stats.sentUsers.length}/{stats.nonAdminCount} TK
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1 truncate">
-                        {stats.sentUsers.length > 0
-                          ? stats.sentUsers.map((u) => u.displayName).join(', ')
-                          : 'Chưa có tài khoản nào được đánh dấu'}
-                      </p>
-                    </div>
-
-                    <div className="bg-white p-3.5 rounded-xl border border-amber-200">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-amber-800">Chưa gửi thư</span>
-                        <span className="text-sm font-extrabold text-amber-700 tabular-nums">
-                          {stats.unsentUsers.length} TK
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1 truncate">
-                        {stats.unsentUsers.length > 0
-                          ? stats.unsentUsers.map((u) => u.displayName).join(', ')
-                          : 'Đã gửi đầy đủ tất cả giáo viên'}
-                      </p>
-                    </div>
-
-                    <div className="bg-white p-3.5 rounded-xl border border-blue-200">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-blue-800">Đã gửi mail / Góp ý</span>
-                        <span className="text-sm font-extrabold text-blue-700 tabular-nums">
-                          {stats.repliedUsers.length} TK
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1 truncate">
-                        {stats.repliedUsers.length > 0
-                          ? stats.repliedUsers.map((u) => u.displayName).join(', ')
-                          : 'Đánh dấu khi nhận được thư góp ý từ giáo viên'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Filter Tabs + Search + Real Accounts List */}
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {[
-                      { id: 'all', label: `Tất cả (${adminUsers.length})` },
-                      { id: 'unsent', label: `Chưa gửi (${stats.unsentUsers.length})` },
-                      { id: 'sent', label: `Đã gửi (${stats.sentUsers.length})` },
-                      { id: 'replied', label: `Đã phản hồi (${stats.repliedUsers.length})` },
-                      { id: 'mobile', label: `ĐT (${stats.mobileCount})` },
-                      { id: 'near_limit', label: `Sắp/Hết (${stats.nearLimitCount})` },
-                      { id: 'today', label: `Hôm nay (${stats.todayUids.size})` },
-                    ].map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setFilterType(tab.id as AdminFilterType)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          filterType === tab.id
-                            ? 'bg-emerald-700 text-white border-emerald-700'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={
-                          stats.unsentUsers.length > 0 &&
-                          stats.unsentUsers.every((u) => selectedUids.includes(u.uid))
-                        }
-                        onChange={toggleSelectAllUnsent}
-                        className="rounded border-slate-300 text-emerald-600"
-                      />
-                      Chọn {stats.unsentUsers.length} chưa gửi
-                    </label>
-
-                    <div className="relative flex-1 min-w-[220px]">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Tìm tên, email, trường học, thiết bị..."
-                        className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
-                      />
-                    </div>
-                  </div>
-
-                  {/* User Rows */}
-                  {filteredUsers.length === 0 ? (
-                    <div className="p-6 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
-                      Không có tài khoản nào khớp bộ lọc hiện tại.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {filteredUsers.map((u) => {
-                        const remaining = Math.max(0, (u.weeklyLimit || 4) - (u.weeksUsed || 0));
-                        const isChecked = selectedUids.includes(u.uid);
-                        return (
-                          <div
-                            key={u.uid}
-                            className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white transition flex flex-wrap items-center justify-between gap-3"
-                          >
-                            <div className="flex items-start gap-3 min-w-0">
+                        <div
+                          key={u.uid}
+                          className={`p-4 rounded-xl border transition space-y-3 ${
+                            u.isBlocked
+                              ? 'border-rose-300 bg-rose-50/50'
+                              : isEditing
+                              ? 'border-emerald-400 bg-emerald-50/30 shadow-xs'
+                              : 'border-slate-200 bg-slate-50/60 hover:bg-white'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
                               {u.role !== 'admin' && (
                                 <input
                                   type="checkbox"
@@ -773,30 +947,43 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                         : [...prev, u.uid]
                                     )
                                   }
-                                  className="mt-1 rounded border-slate-300 text-emerald-600"
+                                  className="mt-1.5 rounded border-slate-300 text-emerald-600"
                                 />
                               )}
-                              <div className="min-w-0 space-y-1">
+                              <div className="min-w-0 space-y-1 flex-1">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span
-                                    className={`w-2.5 h-2.5 rounded-full ${
+                                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                                       u.isOnline ? 'bg-emerald-500' : 'bg-slate-300'
                                     }`}
                                   />
                                   <span className="font-extrabold text-slate-900">{u.displayName}</span>
+
                                   {u.role === 'admin' ? (
                                     <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-xs font-extrabold">
-                                      Quản trị
+                                      Quản trị (Admin)
+                                    </span>
+                                  ) : isVip ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-xs font-extrabold flex items-center gap-1">
+                                      <Crown className="w-3 h-3 text-amber-600" /> VIP · Không giới hạn
                                     </span>
                                   ) : (
                                     <span
                                       className={`px-2 py-0.5 rounded-md text-xs font-extrabold tabular-nums ${
                                         remaining <= 0
                                           ? 'bg-rose-100 text-rose-700'
+                                          : limitWeeks >= 35
+                                          ? 'bg-indigo-100 text-indigo-800'
                                           : 'bg-emerald-100 text-emerald-800'
                                       }`}
                                     >
-                                      Còn {remaining}/{u.weeklyLimit || 4}
+                                      Còn {remaining}/{limitWeeks} tuần (Đã dùng {usedWeeks})
+                                    </span>
+                                  )}
+
+                                  {u.isBlocked && (
+                                    <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-xs font-extrabold flex items-center gap-1">
+                                      <Lock className="w-3 h-3" /> Đã khóa
                                     </span>
                                   )}
                                   {u.isOnline && (
@@ -816,60 +1003,413 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   )}
                                 </div>
 
-                                <p className="text-xs text-slate-600 font-medium">{u.email}</p>
-                                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 tabular-nums">
+                                <p className="text-xs text-slate-600 font-semibold">{u.email}</p>
+
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums">
                                   <span className="flex items-center gap-1">
                                     {u.deviceType === 'desktop' ? (
-                                      <Monitor className="w-3.5 h-3.5" />
+                                      <Monitor className="w-3.5 h-3.5 text-slate-400" />
                                     ) : (
-                                      <Smartphone className="w-3.5 h-3.5" />
+                                      <Smartphone className="w-3.5 h-3.5 text-slate-400" />
                                     )}
                                     {u.lastDeviceLabel || 'Trình duyệt Web'}
                                   </span>
                                   <span>
                                     {u.loginCount} ĐN · {u.createdPlansCount} tạo · {u.exportedCount} tải
                                   </span>
-                                  {u.schoolName && <span>Đơn vị: {u.schoolName}</span>}
-                                  {u.currentTab && <span>Đang hoạt động: {u.currentTab}</span>}
+                                  {u.schoolName && (
+                                    <span className="flex items-center gap-1">
+                                      <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                                      {u.schoolName}
+                                    </span>
+                                  )}
+                                  {u.phone && (
+                                    <span className="flex items-center gap-1 font-semibold text-emerald-800">
+                                      <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                                      {u.phone}
+                                    </span>
+                                  )}
+                                  {u.currentTab && <span>Mục: {u.currentTab}</span>}
                                 </div>
+
+                                {u.adminNote && (
+                                  <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 inline-flex items-center gap-1.5 mt-1">
+                                    <StickyNote className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                    <span>Ghi chú Admin: {u.adminNote}</span>
+                                  </p>
+                                )}
                               </div>
                             </div>
 
+                            {/* Action Controls per Teacher */}
                             {u.role !== 'admin' && (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenGmailCompose([u])}
-                                  className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Mail className="w-3.5 h-3.5" /> Gửi Gmail
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleUserFlag(u, 'hasReplied')}
-                                  className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold cursor-pointer"
-                                >
-                                  {u.hasReplied ? 'Bỏ phản hồi' : 'Đánh dấu phản hồi'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleGrantMoreWeeks(u)}
-                                  className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold cursor-pointer"
-                                >
-                                  +4 tuần
-                                </button>
+                              <div className="flex flex-col items-end gap-1.5">
+                                {/* Row 1: Info edit + Thank-you Email / Zalo */}
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => (isEditing ? setEditingUid(null) : startEditingUser(u))}
+                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer border ${
+                                      isEditing
+                                        ? 'bg-slate-800 text-white border-slate-800'
+                                        : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
+                                    }`}
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" /> {isEditing ? 'Đóng sửa' : 'Sửa thông tin'}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenGmailCompose([u])}
+                                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Mail className="w-3.5 h-3.5" /> Gửi Gmail
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyZaloMessage(u)}
+                                    className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" /> Chép Zalo
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleUserFlag(u, 'thankYouSent')}
+                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                                      u.thankYouSent
+                                        ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {u.thankYouSent ? 'Đã gửi ✓' : 'Đánh dấu gửi'}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleUserFlag(u, 'hasReplied')}
+                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                                      u.hasReplied
+                                        ? 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100'
+                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {u.hasReplied ? 'Đã phản hồi ✓' : 'Phản hồi'}
+                                  </button>
+                                </div>
+
+                                {/* Row 2: 1-Click Quota Granting / Unlocking + Block/Unblock */}
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickQuotaUpdate(u, 'plus4')}
+                                    className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-extrabold cursor-pointer"
+                                  >
+                                    +4 tuần
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickQuotaUpdate(u, 'year35')}
+                                    className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg text-xs font-extrabold cursor-pointer"
+                                  >
+                                    Mở 35 tuần
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickQuotaUpdate(u, 'vip')}
+                                    className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Crown className="w-3 h-3" /> Mở VIP
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickQuotaUpdate(u, 'reset4')}
+                                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold cursor-pointer"
+                                  >
+                                    Đặt lại 4 tuần
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleUserFlag(u, 'isBlocked')}
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border flex items-center gap-1 cursor-pointer ${
+                                      u.isBlocked
+                                        ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                                        : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                    }`}
+                                  >
+                                    {u.isBlocked ? (
+                                      <>
+                                        <Unlock className="w-3 h-3" /> Mở khóa
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Lock className="w-3 h-3" /> Khóa TK
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
                               </div>
                             )}
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
+
+                          {/* Inline User Info & Quota Editor Drawer */}
+                          {isEditing && editDraft && (
+                            <div className="pt-3 border-t border-emerald-200 space-y-3">
+                              <p className="text-xs font-extrabold text-emerald-900 uppercase">
+                                Cập nhật thông tin người dùng & cấp hạn mức trực tiếp ({u.email})
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                <div>
+                                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Họ và tên giáo viên
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={editDraft.displayName}
+                                    onChange={(e) =>
+                                      setEditDraft({ ...editDraft, displayName: e.target.value })
+                                    }
+                                    className={inputScaleClass}
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Đơn vị / Trường học
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={editDraft.schoolName}
+                                    onChange={(e) =>
+                                      setEditDraft({ ...editDraft, schoolName: e.target.value })
+                                    }
+                                    placeholder="VD: Trường TH&THCS Nghĩa Hiệp"
+                                    className={inputScaleClass}
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Số điện thoại / Zalo
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={editDraft.phone}
+                                    onChange={(e) =>
+                                      setEditDraft({ ...editDraft, phone: e.target.value })
+                                    }
+                                    placeholder="VD: 09xx.xxx.xxx"
+                                    className={inputScaleClass}
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Hạn mức tuần được cấp (999 = VIP)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={9999}
+                                    value={editDraft.weeklyLimit}
+                                    onChange={(e) =>
+                                      setEditDraft({
+                                        ...editDraft,
+                                        weeklyLimit: Number(e.target.value) || 4,
+                                      })
+                                    }
+                                    className={inputScaleClass}
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Số tuần đã sử dụng
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={9999}
+                                    value={editDraft.weeksUsed}
+                                    onChange={(e) =>
+                                      setEditDraft({
+                                        ...editDraft,
+                                        weeksUsed: Math.max(0, Number(e.target.value) || 0),
+                                      })
+                                    }
+                                    className={inputScaleClass}
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                                    Ghi chú nội bộ của Admin
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={editDraft.adminNote}
+                                    onChange={(e) =>
+                                      setEditDraft({ ...editDraft, adminNote: e.target.value })
+                                    }
+                                    placeholder="VD: Đã kích hoạt cả năm, tổ chuyên môn..."
+                                    className={inputScaleClass}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <label className="flex items-center gap-2 text-xs font-bold text-rose-700 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={editDraft.isBlocked}
+                                    onChange={(e) =>
+                                      setEditDraft({ ...editDraft, isBlocked: e.target.checked })
+                                    }
+                                    className="rounded border-rose-300 text-rose-600"
+                                  />
+                                  Tạm khóa quyền xuất/lưu của tài khoản này
+                                </label>
+
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingUid(null);
+                                      setEditDraft(null);
+                                    }}
+                                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                                  >
+                                    Hủy
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingUser}
+                                    onClick={() => void handleSaveUserEdit(u.uid)}
+                                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Save className="w-3.5 h-3.5" />
+                                    {isSavingUser ? 'Đang lưu...' : 'Lưu thông tin người dùng'}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {activeSection === 'feature_flags' && (
+            <form onSubmit={handleSaveFlagsSubmit} className="space-y-5">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="font-extrabold text-slate-900 flex items-center gap-2">
+                      <SlidersHorizontal className="w-5 h-5 text-emerald-700" />
+                      Bật / Tắt Các Tính Năng Dành Cho Tài Khoản Người Dùng (Giáo Viên)
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Cấu hình lưu trên Cloud Firestore và áp dụng ngay cho tất cả giáo viên. Tài khoản Admin luôn giữ toàn quyền tất cả tính năng.
+                    </p>
+                  </div>
                 </div>
-              </>
-            )
-          ) : (
-            /* TAB 2: SCHOOL CONFIG & 5-SUBJECT INVENTORY */
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {FEATURE_TOGGLE_ITEMS.map((item) => {
+                    const checked = Boolean(draftFlags[item.key]);
+                    return (
+                      <label
+                        key={item.key}
+                        className={`p-4 rounded-2xl border transition flex items-start justify-between gap-4 cursor-pointer ${
+                          checked
+                            ? 'bg-emerald-50/60 border-emerald-300'
+                            : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <p className="font-extrabold text-slate-900">{item.title}</p>
+                          <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                        </div>
+                        <div className="shrink-0 pt-0.5">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setDraftFlags((prev) => ({
+                                ...prev,
+                                [item.key]: e.target.checked,
+                              }))
+                            }
+                            className="w-5 h-5 rounded border-slate-300 text-emerald-600 accent-emerald-600 cursor-pointer"
+                          />
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
+                  <div>
+                    <label className="block mb-1.5 font-bold text-slate-800">
+                      Hạn mức tuần mặc định cho tài khoản mới (1 - 12 tuần)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={12}
+                      value={draftFlags.defaultWeeklyLimit}
+                      onChange={(e) =>
+                        setDraftFlags((prev) => ({
+                          ...prev,
+                          defaultWeeklyLimit: Math.min(12, Math.max(1, Number(e.target.value) || 4)),
+                        }))
+                      }
+                      className={inputScaleClass}
+                    />
+                    <p className="text-xs text-slate-500 mt-1">
+                      Chuẩn PE SmartPlan: 4 tuần miễn phí cho mỗi tài khoản giáo viên đăng nhập mới.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block mb-1.5 font-bold text-slate-800 flex items-center gap-1.5">
+                      <Megaphone className="w-4 h-4 text-amber-600" />
+                      Thông báo toàn hệ thống (hiển thị đầu trang cho giáo viên)
+                    </label>
+                    <input
+                      type="text"
+                      value={draftFlags.maintenanceNotice}
+                      onChange={(e) =>
+                        setDraftFlags((prev) => ({
+                          ...prev,
+                          maintenanceNotice: e.target.value,
+                        }))
+                      }
+                      placeholder="Để trống nếu không cần thông báo..."
+                      className={inputScaleClass}
+                    />
+                    <p className="text-xs text-slate-500 mt-1">
+                      VD: &ldquo;Liên hệ Zalo Admin để mở hạn mức cả năm học 35 tuần.&rdquo;
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-2 border-t border-slate-100">
+                  <button
+                    type="submit"
+                    disabled={isSavingFlags}
+                    className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-extrabold flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    {isSavingFlags ? 'Đang lưu lên Cloud...' : 'Lưu & Áp Dụng Tính Năng Cho Người Dùng'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {activeSection === 'school_config' && (
+            /* TAB 3: SCHOOL CONFIG & 5-SUBJECT INVENTORY */
             <div className="space-y-5">
               {/* Per-Subject Breakdown Table */}
               <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">

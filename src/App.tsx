@@ -8,6 +8,9 @@ import { TabExtractSample } from './components/TabExtractSample';
 import { TabScenarioLibrary } from './components/TabScenarioLibrary';
 import { TabGenerator } from './components/TabGenerator';
 import { TabExportPrint } from './components/TabExportPrint';
+import { TabPresentationStudio } from './components/TabPresentationStudio';
+import { TabAssessmentSuite } from './components/TabAssessmentSuite';
+import { StudentPickerModal } from './components/StudentPickerModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SelectCellModal } from './components/SelectCellModal';
 import { ScenarioModal } from './components/ScenarioModal';
@@ -49,17 +52,26 @@ import {
 } from './utils/db';
 import {
   ActivityLogRecord,
+  AuthErrorDiagnostic,
+  DEFAULT_FEATURE_FLAGS,
   DEFAULT_UI_VISIBILITY,
+  FeatureFlagsConfig,
   SeasonTheme,
   UiVisibilityConfig,
   UserProfileRecord,
+  consumeGoogleRedirectResult,
   fetchAdminDashboardData,
   isUserAdmin,
+  loadCurrentUserProfile,
+  loadFeatureFlags,
   loadWorkspaceFromCloud,
+  parseFirebaseAuthError,
   recordUserUsageMetric,
   saveCurrentWeekPlanToCloud,
+  saveFeatureFlags,
   saveWorkspaceToCloud,
   signInWithGoogle,
+  signInWithGoogleRedirect,
   signOutGoogle,
   subscribeAuth,
   syncUserProfileOnLogin,
@@ -74,6 +86,13 @@ import {
   Pencil,
   Check,
   X,
+  AlertTriangle,
+  Copy,
+  ExternalLink,
+  LogIn,
+  Presentation,
+  ClipboardCheck,
+  Users,
 } from 'lucide-react';
 
 const VALID_SUBJECTS: SubjectId[] = ['am_nhac', 'my_thuat', 'lich_su', 'tnxh', 'dao_duc'];
@@ -161,11 +180,28 @@ export default function App() {
   const [draftBannerTitle, setDraftBannerTitle] = useState(uiVisibility.bannerTitle);
   const [draftBannerSubtitle, setDraftBannerSubtitle] = useState(uiVisibility.bannerSubtitle);
 
-  // Firebase Auth & Real Admin Cloud Telemetry
+  // Firebase Auth, Cloud Feature Flags & Real Admin Cloud Telemetry
   const [user, setUser] = useState<User | null>(null);
+  const [currentUserProfile, setCurrentUserProfile] = useState<UserProfileRecord | null>(null);
+  const [featureFlags, setFeatureFlags] = useState<FeatureFlagsConfig>(DEFAULT_FEATURE_FLAGS);
   const [adminUsers, setAdminUsers] = useState<UserProfileRecord[]>([]);
   const [adminLogs, setAdminLogs] = useState<ActivityLogRecord[]>([]);
   const [isLoadingAdminStats, setIsLoadingAdminStats] = useState(false);
+
+  const isAdmin = isUserAdmin(user);
+  const isBlockedUser = !isAdmin && Boolean(currentUserProfile?.isBlocked);
+  const isQuotaExceeded =
+    !isAdmin &&
+    featureFlags.enforceWeeklyQuota &&
+    currentUserProfile !== null &&
+    (currentUserProfile.weeklyLimit || 4) < 900 &&
+    (currentUserProfile.weeksUsed || 0) >= (currentUserProfile.weeklyLimit || 4);
+
+  const quotaBlockedReason = isBlockedUser
+    ? 'Tài khoản của thầy/cô hiện đang bị tạm khóa quyền lưu/xuất. Vui lòng liên hệ Quản trị viên để mở khóa.'
+    : isQuotaExceeded
+    ? `Tài khoản đã sử dụng hết hạn mức ${currentUserProfile?.weeklyLimit || 4} tuần. Vui lòng liên hệ Quản trị viên để được cấp thêm tuần hoặc mở VIP.`
+    : null;
 
   // IndexedDB-backed State across all 5 subjects
   const [images, setImages] = useState<SgkImageItem[]>(MULTI_SUBJECT_DEFAULT_IMAGES);
@@ -224,8 +260,13 @@ export default function App() {
   const [mediaStudioMode, setMediaStudioMode] = useState<'image' | 'video'>('image');
   const [isBackupDriveOpen, setIsBackupDriveOpen] = useState<boolean>(false);
 
-  // Toast
+  // Classroom Live Teaching State (Random Student Picker + Robot announcement sync)
+  const [isStudentPickerOpen, setIsStudentPickerOpen] = useState<boolean>(false);
+  const [lastPickedStudent, setLastPickedStudent] = useState<string | null>(null);
+
+  // Toast & Auth diagnostic modal
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [authErrorDialog, setAuthErrorDialog] = useState<AuthErrorDiagnostic | null>(null);
   const isDbLoadedRef = useRef<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
@@ -248,13 +289,29 @@ export default function App() {
     }
   }, []);
 
+  // Load public Admin-controlled feature flags on boot
+  useEffect(() => {
+    void loadFeatureFlags().then((flags) => setFeatureFlags(flags));
+  }, []);
+
+  const handleSaveFeatureFlags = async (nextFlags: FeatureFlagsConfig) => {
+    if (!isUserAdmin(user)) return;
+    await saveFeatureFlags(nextFlags);
+    setFeatureFlags(nextFlags);
+  };
+
   // Subscribe to Firebase Auth & hydrate Cloud Workspace State
   useEffect(() => {
+    void consumeGoogleRedirectResult();
     const unsub = subscribeAuth(async (authUser) => {
       setUser(authUser);
       if (authUser) {
+        setAuthErrorDialog(null);
         try {
           await syncUserProfileOnLogin(authUser, schoolSettings.schoolName, activeTab);
+          const profile = await loadCurrentUserProfile(authUser.uid);
+          setCurrentUserProfile(profile);
+
           const cloudState = await loadWorkspaceFromCloud(authUser);
           if (cloudState) {
             if (cloudState.currentWeek >= 1 && cloudState.currentWeek <= 35) {
@@ -277,31 +334,41 @@ export default function App() {
           }
           if (isUserAdmin(authUser)) {
             await refreshAdminStats();
+          } else {
+            setIsAdminPanelOpen(false);
+            setIsMediaCommsOpen(false);
           }
         } catch (err) {
           console.warn('Cloud hydration notice:', err);
         }
       } else {
+        setCurrentUserProfile(null);
         setAdminUsers([]);
         setAdminLogs([]);
+        setIsAdminPanelOpen(false);
+        setIsMediaCommsOpen(false);
       }
     });
     return unsub;
   }, [refreshAdminStats]);
 
-  // Auth Actions
+  // Auth Actions (standard Google Sign-In without extra Drive scope friction)
   const handleSignInGoogle = async () => {
+    setAuthErrorDialog(null);
     try {
-      const { user: signedInUser } = await signInWithGoogle(true);
+      const { user: signedInUser } = await signInWithGoogle(false);
       showToast(`Đã đăng nhập thành công: ${signedInUser.displayName || signedInUser.email}!`);
       if (isUserAdmin(signedInUser)) {
         await refreshAdminStats();
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Không thể đăng nhập Google lúc này.';
-      if (!msg.includes('popup-closed-by-user')) {
-        showToast(`Đăng nhập chưa hoàn tất: ${msg}`);
+      const errCode = (err as { code?: string })?.code || '';
+      if (errCode === 'auth/popup-closed-by-user' || errCode === 'auth/cancelled-popup-request') {
+        return;
       }
+      const diag = parseFirebaseAuthError(err);
+      setAuthErrorDialog(diag);
+      showToast(diag.title);
     }
   };
 
@@ -366,6 +433,10 @@ export default function App() {
   };
 
   const handleSaveCurrentWeekToCloud = async () => {
+    if (quotaBlockedReason) {
+      showToast(quotaBlockedReason);
+      return;
+    }
     try {
       localStorage.setItem('smartplan_current_week', String(week));
       await setAppStateDB('smartplan_current_week', week);
@@ -388,6 +459,8 @@ export default function App() {
           currentTab: 'Lưu tuần hiện hành',
           schoolName: schoolSettings.schoolName,
         });
+        const updatedProfile = await loadCurrentUserProfile(user.uid);
+        if (updatedProfile) setCurrentUserProfile(updatedProfile);
         if (isUserAdmin(user)) {
           await refreshAdminStats();
         }
@@ -998,17 +1071,31 @@ export default function App() {
         onChangeSeasonTheme={handleChangeSeasonTheme}
         uiVisibility={uiVisibility}
         onUpdateUiVisibility={handleUpdateUiVisibility}
+        featureFlags={featureFlags}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onResetData={handleResetData}
-        onOpenImport={() => setIsImportModalOpen(true)}
-        onOpenResources={() => setIsResourcesModalOpen(true)}
-        onOpenMediaStudio={(m) => {
-          setMediaStudioMode(m);
-          setIsMediaStudioOpen(true);
+        onOpenImport={() => {
+          if (isAdmin || featureFlags.enableLessonImport) setIsImportModalOpen(true);
         }}
-        onOpenBackupDrive={() => setIsBackupDriveOpen(true)}
-        onOpenMediaComms={() => setIsMediaCommsOpen(true)}
-        onOpenAdmin={() => setIsAdminPanelOpen(true)}
+        onOpenResources={() => {
+          if (isAdmin || featureFlags.enableLearningResources) setIsResourcesModalOpen(true);
+        }}
+        onOpenMediaStudio={(m) => {
+          if (isAdmin || featureFlags.enableAiMediaStudio) {
+            setMediaStudioMode(m);
+            setIsMediaStudioOpen(true);
+          }
+        }}
+        onOpenBackupDrive={() => {
+          if (isAdmin || featureFlags.enableDriveSync) setIsBackupDriveOpen(true);
+        }}
+        onOpenMediaComms={() => {
+          if (isAdmin) setIsMediaCommsOpen(true);
+        }}
+        onOpenAdmin={() => {
+          if (isAdmin) setIsAdminPanelOpen(true);
+        }}
+        onOpenStudentPicker={() => setIsStudentPickerOpen(true)}
         currentWeek={week}
         onChangeWeek={handleChangeWeek}
         onSaveCurrentWeek={handleSaveCurrentWeekToCloud}
@@ -1024,18 +1111,31 @@ export default function App() {
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           user={user}
+          currentUserProfile={currentUserProfile}
+          featureFlags={featureFlags}
           onSignInGoogle={handleSignInGoogle}
           onSignOutGoogle={handleSignOutGoogle}
           savedPlansCount={savedPlansCount}
           imageCount={subjectImages.length}
-          onOpenResources={() => setIsResourcesModalOpen(true)}
-          onOpenMediaStudio={(m) => {
-            setMediaStudioMode(m);
-            setIsMediaStudioOpen(true);
+          onOpenResources={() => {
+            if (isAdmin || featureFlags.enableLearningResources) setIsResourcesModalOpen(true);
           }}
-          onOpenBackupDrive={() => setIsBackupDriveOpen(true)}
-          onOpenMediaComms={() => setIsMediaCommsOpen(true)}
-          onOpenAdmin={() => setIsAdminPanelOpen(true)}
+          onOpenMediaStudio={(m) => {
+            if (isAdmin || featureFlags.enableAiMediaStudio) {
+              setMediaStudioMode(m);
+              setIsMediaStudioOpen(true);
+            }
+          }}
+          onOpenBackupDrive={() => {
+            if (isAdmin || featureFlags.enableDriveSync) setIsBackupDriveOpen(true);
+          }}
+          onOpenMediaComms={() => {
+            if (isAdmin) setIsMediaCommsOpen(true);
+          }}
+          onOpenAdmin={() => {
+            if (isAdmin) setIsAdminPanelOpen(true);
+          }}
+          onOpenStudentPicker={() => setIsStudentPickerOpen(true)}
           adminUsers={adminUsers}
           adminLogs={adminLogs}
           isLoadingAdminStats={isLoadingAdminStats}
@@ -1044,6 +1144,22 @@ export default function App() {
 
         {/* Main Content Viewport */}
         <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col gap-5">
+          {/* Admin-Configured Global Notice Banner */}
+          {featureFlags.maintenanceNotice.trim() && (
+            <div className="px-4 py-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold flex items-center gap-2.5 no-print">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>{featureFlags.maintenanceNotice}</span>
+            </div>
+          )}
+
+          {/* Teacher Blocked / Quota Exceeded Notice */}
+          {quotaBlockedReason && (
+            <div className="px-4 py-3 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs sm:text-sm font-semibold flex items-center gap-2.5 no-print">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{quotaBlockedReason}</span>
+            </div>
+          )}
+
           {/* Flexible Customizable Seasonal Banner (matching Sửa Banner / Ẩn banner in PE SmartPlan 2.0) */}
           {uiVisibility.showBanner && (
             <div
@@ -1106,28 +1222,53 @@ export default function App() {
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
+                      onClick={() => setActiveTab('tab-presentation')}
+                      className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <Presentation className="w-3.5 h-3.5" /> Trình Chiếu 10 Slide
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsStudentPickerOpen(true)}
+                      className="px-3 py-1.5 bg-rose-500 hover:bg-rose-400 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5" /> Gọi Tên HS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('tab-assessment')}
+                      className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5 text-amber-200" /> Đề Thi &amp; TT27
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => void handleSaveCurrentWeekToCloud()}
                       className="px-3 py-1.5 bg-white text-emerald-900 hover:bg-emerald-50 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
                     >
                       <Save className="w-3.5 h-3.5" /> Lưu Tuần {week}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsBackupDriveOpen(true)}
-                      className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Cloud className="w-3.5 h-3.5" /> Đồng bộ Drive
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMediaStudioMode('image');
-                        setIsMediaStudioOpen(true);
-                      }}
-                      className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Tạo Ảnh/Video AI
-                    </button>
+                    {(isAdmin || featureFlags.enableDriveSync) && (
+                      <button
+                        type="button"
+                        onClick={() => setIsBackupDriveOpen(true)}
+                        className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Cloud className="w-3.5 h-3.5" /> Đồng bộ Drive
+                      </button>
+                    )}
+                    {(isAdmin || featureFlags.enableAiMediaStudio) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMediaStudioMode('image');
+                          setIsMediaStudioOpen(true);
+                        }}
+                        className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Tạo Ảnh/Video AI
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1282,6 +1423,46 @@ export default function App() {
                 setActiveTab('tab-scan');
                 showToast(`Chuyển sang Quét & Bóc Tách SGK${targetGrade ? ` Khối ${targetGrade}` : ''}!`);
               }}
+              canExportWordPdf={isAdmin || featureFlags.enableWordPdfExport}
+              canCustomizeColumns={isAdmin || featureFlags.enableColumnCustomizer}
+              quotaBlockedReason={quotaBlockedReason}
+              onRecordExport={() => {
+                if (user) {
+                  void recordUserUsageMetric(user, 'exportedCount', {
+                    subject: activeSubject,
+                    week,
+                    currentTab: 'Xuất Word / In PDF',
+                  }).then(() => loadCurrentUserProfile(user.uid).then((p) => p && setCurrentUserProfile(p)));
+                }
+              }}
+            />
+          )}
+
+          {activeTab === 'tab-presentation' && (
+            <TabPresentationStudio
+              activeSubject={activeSubject}
+              grade={grade}
+              week={week}
+              topic={topic}
+              title={title}
+              lessonRows={lessonRows}
+              schoolSettings={schoolSettings}
+              subjectImages={subjectImages}
+              onOpenStudentPicker={() => setIsStudentPickerOpen(true)}
+              lastPickedStudent={lastPickedStudent}
+              showToast={showToast}
+            />
+          )}
+
+          {activeTab === 'tab-assessment' && (
+            <TabAssessmentSuite
+              activeSubject={activeSubject}
+              grade={grade}
+              week={week}
+              topic={topic}
+              title={title}
+              schoolSettings={schoolSettings}
+              showToast={showToast}
             />
           )}
         </main>
@@ -1426,9 +1607,9 @@ export default function App() {
         showToast={showToast}
       />
 
-      {/* Phòng Truyền Thông */}
+      {/* Phòng Truyền Thông (STRICT ADMIN-ONLY) */}
       <MediaCommsModal
-        isOpen={isMediaCommsOpen}
+        isOpen={isAdmin && isMediaCommsOpen}
         onClose={() => setIsMediaCommsOpen(false)}
         activeSubject={activeSubject}
         week={week}
@@ -1438,9 +1619,9 @@ export default function App() {
         showToast={showToast}
       />
 
-      {/* Trung Tâm Quản Trị PE SmartPlan 2.0 (Cloud + Zoom 100/115/130% cho mắt cận) */}
+      {/* Trung Tâm Quản Trị PE SmartPlan 2.0 (STRICT ADMIN-ONLY + Zoom 100/115/130% cho mắt cận) */}
       <AdminPanelModal
-        isOpen={isAdminPanelOpen}
+        isOpen={isAdmin && isAdminPanelOpen}
         onClose={() => setIsAdminPanelOpen(false)}
         user={user}
         onSignInGoogle={handleSignInGoogle}
@@ -1448,6 +1629,8 @@ export default function App() {
         adminLogs={adminLogs}
         isLoadingAdminStats={isLoadingAdminStats}
         onRefreshAdminStats={refreshAdminStats}
+        featureFlags={featureFlags}
+        onSaveFeatureFlags={handleSaveFeatureFlags}
         schoolSettings={schoolSettings}
         onSaveSchoolSettings={(next) => {
           setSchoolSettings(next);
@@ -1462,6 +1645,108 @@ export default function App() {
         onImportBackup={handleRestoreBackupPayload}
         showToast={showToast}
       />
+
+      {/* Trò Chơi Ngẫu Nhiên Gọi Tên Học Sinh (z-[60] hiển thị cả trên chế độ Trình Chiếu Toàn Màn Hình) */}
+      <StudentPickerModal
+        isOpen={isStudentPickerOpen}
+        onClose={() => setIsStudentPickerOpen(false)}
+        defaultClassName={`Lớp ${grade}A1`}
+        onStudentSelected={(studentName) => {
+          setLastPickedStudent(studentName);
+        }}
+        showToast={showToast}
+      />
+
+      {/* Auth Diagnostic Modal (hiển thị rõ nguyên nhân & cách mở khóa tên miền Vercel trong Firebase) */}
+      {authErrorDialog && (
+        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
+          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 bg-amber-600 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <h3 className="font-extrabold text-sm sm:text-base">{authErrorDialog.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuthErrorDialog(null)}
+                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-sm text-slate-700">
+              <p className="leading-relaxed">{authErrorDialog.message}</p>
+
+              {authErrorDialog.needsAuthorizedDomain && authErrorDialog.currentHost && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+                  <p className="text-xs font-extrabold text-amber-900">
+                    Bước mở khóa tên miền trên Firebase Console (chỉ làm 1 lần):
+                  </p>
+                  <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-amber-300">
+                    <code className="text-xs font-bold text-slate-900">{authErrorDialog.currentHost}</code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(authErrorDialog.currentHost);
+                        showToast(`Đã sao chép tên miền: ${authErrorDialog.currentHost}`);
+                      }}
+                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Sao chép
+                    </button>
+                  </div>
+                  <ol className="text-xs text-amber-950 list-decimal pl-4 space-y-1">
+                    <li>Bấm nút “Mở Firebase Console” bên dưới.</li>
+                    <li>
+                      Chọn thẻ <strong>Authorized domains</strong> → bấm <strong>Add domain</strong>.
+                    </li>
+                    <li>
+                      Dán <strong>{authErrorDialog.currentHost}</strong> và bấm <strong>Add</strong>.
+                    </li>
+                    <li>Quay lại đây và bấm Đăng nhập bằng tài khoản Admin (lehung840110@gmail.com).</li>
+                  </ol>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                {authErrorDialog.needsAuthorizedDomain && (
+                  <a
+                    href={authErrorDialog.firebaseConsoleUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> Mở Firebase Console
+                  </a>
+                )}
+                {authErrorDialog.canTryRedirect && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthErrorDialog(null);
+                      void signInWithGoogleRedirect(false);
+                    }}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5" /> Đăng nhập kiểu chuyển trang
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthErrorDialog(null);
+                    void handleSignInGoogle();
+                  }}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Thử đăng nhập lại
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

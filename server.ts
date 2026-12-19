@@ -319,6 +319,9 @@ function getSubjectMeta(subject?: string): ServerSubjectMeta {
 }
 
 function extractInteractionText(interaction: any): string {
+  if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
+    return interaction.output_text;
+  }
   const outputs = interaction?.outputs;
   if (Array.isArray(outputs)) {
     const textOutput = outputs.find((o: any) => o.type === 'text' && typeof o.text === 'string');
@@ -2007,6 +2010,182 @@ app.post('/api/ai/generate-media-video', async (req: Request, res: Response) => 
         ? 'Tính năng tạo Video học liệu AI (Gemini Omni) yêu cầu khóa API trả phí. Giao diện sản xuất video đã sẵn sàng và sẽ chạy ngay khi bạn kích hoạt thanh toán API Key.'
         : `Không thể tạo video lúc này: ${msg.slice(0, 180)}`,
     });
+  }
+});
+
+// API: AI Thiết kế trọn bộ 10 Slide Trình Chiếu Tương Tác cho lớp học Tiểu học
+app.post('/api/ai/generate-slides', async (req: Request, res: Response) => {
+  const { subject = 'dao_duc', grade = 4, week = 16, topic = '', title = '', lessonRows = [] } = req.body || {};
+  const meta = getSubjectMeta(subject);
+  const resolvedTitle = String(title || `Bài học ${meta.name} Tuần ${week}`).trim();
+  const resolvedTopic = String(topic || meta.defaultTopic).trim();
+
+  if (!aiClient) {
+    return res.json({ success: false, source: 'fallback_client' });
+  }
+
+  try {
+    const lessonSummary = Array.isArray(lessonRows)
+      ? lessonRows
+          .slice(0, 6)
+          .map((r: any, i: number) => `HĐ ${i + 1}: ${String(r?.content || '').slice(0, 140)} | GV: ${String(r?.gv || '').slice(0, 140)}`)
+          .join('\n')
+      : '';
+
+    const prompt = `Bạn là chuyên gia thiết kế bài giảng trình chiếu tương tác cho học sinh Tiểu học Việt Nam (Chương trình GDPT 2018).
+Hãy thiết kế đúng 10 slide trình chiếu sinh động, ngắn gọn, trực quan cho tiết học sau:
+- Môn học: ${meta.name}
+- Lớp: Lớp ${grade}
+- Tuần: Tuần ${week}
+- Chủ đề: ${resolvedTopic}
+- Tên bài học: ${resolvedTitle}
+- Tóm tắt giáo án hiện có:
+${lessonSummary || 'Gồm Khởi động, Khám phá, Thực hành, Luyện tập, Vận dụng.'}
+
+Trả về DUY NHẤT một đối tượng JSON hợp lệ có dạng:
+{
+  "slides": [
+    {
+      "id": "s1",
+      "order": 1,
+      "kind": "cover",
+      "phaseLabel": "Trang 1 · Bìa bài học",
+      "title": "${resolvedTitle}",
+      "subtitle": "${resolvedTopic} · Lớp ${grade}",
+      "bullets": ["Mục tiêu 1 ngắn gọn cho HS", "Mục tiêu 2", "Mục tiêu 3"],
+      "robotSpeech": "Lời chào vui tươi của Rô-bốt MiMi giới thiệu bài học cho học sinh lớp ${grade} (2-3 câu).",
+      "teacherTip": "Gợi ý tổ chức lớp học cho giáo viên."
+    }
+  ]
+}
+
+Yêu cầu ĐÚNG 10 trang theo thứ tự kind sau:
+1. "cover" (Bìa bài học & Mục tiêu)
+2. "warmup_game" (Trò chơi khởi động Đúng/Sai — thêm trường "warmupItems": [{ "statement": "...", "isRight": true/false, "feedback": "..." }] gồm 3 nhận định gần gũi với bài học)
+3. "discover" (Khám phá kiến thức 1 — 3-4 gạch đầu dòng ngắn gọn, dễ nhìn trên máy chiếu)
+4. "discover" (Khám phá kiến thức 2 — phân tích tình huống / câu hỏi thảo luận nhóm)
+5. "video" (Góc Video YouTube học liệu — thêm trường "youtubeQuery": "từ khóa tìm video YouTube tiếng Việt chuẩn cho bài học này")
+6. "practice" (Thực hành nhóm — thêm trường "timerSeconds": 180)
+7. "quiz" (Trò chơi trắc nghiệm tương tác — thêm trường "quiz": [{ "id": "q1", "question": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0, "explanation": "..." }, ...] gồm 3 câu hỏi hấp dẫn)
+8. "mystery_box" (Trò chơi Hộp Quà Bí Mật — thêm trường "mysteryBoxes": [{ "id": "b1", "label": "Hộp 1", "points": 10, "challenge": "...", "rewardText": "..." }, ...] gồm 4 hộp quà)
+9. "apply" (Vận dụng thực tế ở trường và ở nhà)
+10. "summary" (Tổng kết, thông điệp ghi nhớ & khen thưởng)
+
+Mỗi slide PHẢI có "robotSpeech" tự nhiên, thân thiện như một người bạn rô-bốt đồng hành trên lớp Tiểu học.`;
+
+    const interaction = await aiClient.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+      },
+    } as any);
+
+    const parsed = parseJsonSafe(extractInteractionText(interaction) || '{}');
+    if (Array.isArray(parsed?.slides) && parsed.slides.length >= 6) {
+      return res.json({
+        success: true,
+        source: 'gemini-helium',
+        slides: parsed.slides,
+      });
+    }
+    return res.json({ success: false, source: 'fallback_client' });
+  } catch (err: any) {
+    console.warn('Generate slides notice, client will use curated 10-slide deck:', err?.message);
+    return res.json({ success: false, source: 'fallback_client' });
+  }
+});
+
+// API: AI Tạo Đề Thi / Phiếu Ôn Tập chuẩn Thông tư 27 kèm Đáp Án & Biểu Điểm
+app.post('/api/ai/generate-assessment', async (req: Request, res: Response) => {
+  const {
+    subject = 'dao_duc',
+    grade = 4,
+    week = 16,
+    examType = 'de_thi',
+    semester = 'Cuối học kì I',
+    topic = '',
+    title = '',
+    matrixSummary = '',
+  } = req.body || {};
+
+  const meta = getSubjectMeta(subject);
+  const kindLabel =
+    examType === 'de_thi'
+      ? `ĐỀ KIỂM TRA ĐỊNH KÌ (${semester.toUpperCase()})`
+      : examType === 'on_tap'
+      ? `PHIẾU ÔN TẬP CUỐI TUẦN ${week}`
+      : 'ĐỀ KHẢO SÁT NHANH 15 PHÚT';
+
+  if (!aiClient) {
+    return res.json({ success: false, source: 'curated_bank' });
+  }
+
+  try {
+    const mcqCount = examType === 'khao_sat' ? 4 : 6;
+    const essayCount = examType === 'khao_sat' ? 1 : 2;
+    const durationMinutes = examType === 'khao_sat' ? 15 : 35;
+
+    const prompt = `Bạn là giáo viên cốt cán Tiểu học Việt Nam, am hiểu sâu Chương trình GDPT 2018 và Thông tư 27/2020/TT-BGDĐT.
+Hãy soạn hoàn chỉnh ${kindLabel} cho môn ${meta.name} Lớp ${grade}.
+- Học kì / Thời điểm: ${semester} (Tuần ${week})
+- Chủ đề / Bài học trọng tâm: ${topic || meta.defaultTopic} — ${title}
+- Tham chiếu ma trận đề: ${matrixSummary || 'Mức 1 (40%), Mức 2 (40%), Mức 3 (20%), tổng 10 điểm'}
+
+Trả về DUY NHẤT một đối tượng JSON hợp lệ:
+{
+  "paperTitle": "${kindLabel} – MÔN ${meta.name.toUpperCase()} LỚP ${grade}",
+  "semester": "${semester}",
+  "durationMinutes": ${durationMinutes},
+  "instructions": "Khoanh tròn vào chữ cái đặt trước câu trả lời đúng nhất (Phần I) và trình bày câu trả lời sạch đẹp (Phần II).",
+  "mcqs": [
+    {
+      "id": "q1",
+      "level": 1,
+      "points": 1.0,
+      "question": "Nội dung câu hỏi trắc nghiệm rõ ràng, sát chương trình lớp ${grade}",
+      "options": ["Phương án A", "Phương án B", "Phương án C", "Phương án D"],
+      "correctIndex": 0,
+      "explanation": "Giải thích ngắn gọn"
+    }
+  ],
+  "essays": [
+    {
+      "id": "e1",
+      "level": 2,
+      "points": 2.0,
+      "prompt": "Câu hỏi tự luận / tình huống thực hành vận dụng",
+      "rubric": "Hướng dẫn chấm và biểu điểm chi tiết",
+      "lines": 4
+    }
+  ]
+}
+Yêu cầu: Đúng ${mcqCount} câu trắc nghiệm (options có đúng 4 phần tử, correctIndex từ 0 đến 3) và ${essayCount} câu tự luận/thực hành, tổng điểm đúng bằng 10.0 (hoặc chia đều hợp lí). Ngôn ngữ chuẩn mực, thân thiện với học sinh lớp ${grade}.`;
+
+    const interaction = await aiClient.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+      },
+    } as any);
+
+    const parsed = parseJsonSafe(extractInteractionText(interaction) || '{}');
+    if (parsed && Array.isArray(parsed.mcqs) && parsed.mcqs.length > 0 && Array.isArray(parsed.essays)) {
+      return res.json({
+        success: true,
+        source: 'gemini-helium',
+        paper: parsed,
+      });
+    }
+    return res.json({ success: false, source: 'curated_bank' });
+  } catch (err: any) {
+    console.warn('Generate assessment notice, falling back to curated bank:', err?.message);
+    return res.json({ success: false, source: 'curated_bank' });
   }
 });
 

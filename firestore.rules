@@ -54,6 +54,29 @@ service cloud.firestore {
     }
 
     // --- Validation Blueprints ---
+    function isValidFeatureFlags(data) {
+      return data.keys().hasAll([
+          'enableAiMediaStudio', 'enableDriveSync', 'enableWordPdfExport',
+          'enableLessonImport', 'enableLearningResources', 'enableColumnCustomizer',
+          'enforceWeeklyQuota', 'defaultWeeklyLimit', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enableAiMediaStudio', 'enableDriveSync', 'enableWordPdfExport',
+          'enableLessonImport', 'enableLearningResources', 'enableColumnCustomizer',
+          'enforceWeeklyQuota', 'defaultWeeklyLimit', 'maintenanceNotice', 'updatedAt'
+        ])
+        && data.enableAiMediaStudio is bool
+        && data.enableDriveSync is bool
+        && data.enableWordPdfExport is bool
+        && data.enableLessonImport is bool
+        && data.enableLearningResources is bool
+        && data.enableColumnCustomizer is bool
+        && data.enforceWeeklyQuota is bool
+        && data.defaultWeeklyLimit is number && data.defaultWeeklyLimit >= 1 && data.defaultWeeklyLimit <= 999
+        && (!('maintenanceNotice' in data) || (data.maintenanceNotice is string && data.maintenanceNotice.size() <= 300))
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserProfile(data, uid) {
       return data.keys().hasAll([
           'uid', 'email', 'displayName', 'role', 'deviceType',
@@ -63,6 +86,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'photoURL', 'role', 'schoolName',
+          'phone', 'adminNote', 'isBlocked',
           'deviceType', 'lastDeviceLabel', 'loginCount', 'createdPlansCount',
           'exportedCount', 'weeklyLimit', 'weeksUsed', 'currentTab',
           'activeDomain', 'thankYouSent', 'thankYouSentAt', 'hasReplied',
@@ -74,6 +98,9 @@ service cloud.firestore {
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
         && data.role is string && data.role in ['admin', 'teacher']
         && (!('schoolName' in data) || (data.schoolName is string && data.schoolName.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400))
+        && (!('isBlocked' in data) || data.isBlocked is bool)
         && data.deviceType is string && data.deviceType in ['desktop', 'mobile', 'tablet']
         && (!('lastDeviceLabel' in data) || (data.lastDeviceLabel is string && data.lastDeviceLabel.size() <= 160))
         && data.loginCount is number && data.loginCount >= 0 && data.loginCount <= 1000000
@@ -162,6 +189,23 @@ service cloud.firestore {
 
     // --- Collection Rules ---
 
+    // 0. App-wide Feature Flags (readable by clients for feature gating; writable ONLY by Admin)
+    match /appConfig/{docId} {
+      allow get: if isValidId(docId) && docId == 'featureFlags';
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && docId == 'featureFlags'
+        && isValidFeatureFlags(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && docId == 'featureFlags'
+        && isValidFeatureFlags(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // 1. Admins collection
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
@@ -188,9 +232,10 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().thankYouSent == false
         && incoming().hasReplied == false
+        && (!('isBlocked' in incoming()) || incoming().isBlocked == false)
         && (
           (isAdmin() && incoming().role == 'admin') ||
-          (!isAdmin() && incoming().role == 'teacher' && incoming().weeklyLimit == 4)
+          (!isAdmin() && incoming().role == 'teacher' && incoming().weeklyLimit >= 1 && incoming().weeklyLimit <= 12)
         );
 
       allow update: if isVerified()
@@ -200,9 +245,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Admin full management (thank-you status, reply status, quota, role)
+          // Action 1: Admin full management (user info, phone, school, notes, quota, thank-you/reply flags, block)
           isAdmin() ||
-          // Action 2: Owner updates own activity/profile fields without elevating role or admin flags
+          // Action 2: Owner updates own activity/profile fields without elevating role, quota, or admin flags
           (
             isVerifiedOwner(uid)
             && incoming().email == existing().email
@@ -211,7 +256,7 @@ service cloud.firestore {
             && incoming().thankYouSent == existing().thankYouSent
             && incoming().hasReplied == existing().hasReplied
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'photoURL', 'schoolName', 'deviceType', 'lastDeviceLabel',
+              'displayName', 'photoURL', 'schoolName', 'phone', 'deviceType', 'lastDeviceLabel',
               'loginCount', 'createdPlansCount', 'exportedCount', 'weeksUsed',
               'currentTab', 'activeDomain', 'isOnline', 'lastLoginAt', 'updatedAt'
             ])

@@ -2,6 +2,7 @@ import React from 'react';
 import { User } from 'firebase/auth';
 import {
   ActivityLogRecord,
+  FeatureFlagsConfig,
   UserProfileRecord,
   isUserAdmin,
   getTodayDateKey,
@@ -11,7 +12,6 @@ import {
   PinOff,
   ChevronLeft,
   ChevronRight,
-  User as UserIcon,
   FolderOpen,
   Megaphone,
   Cloud,
@@ -28,6 +28,10 @@ import {
   Printer,
   Shield,
   Activity,
+  Award,
+  Presentation,
+  ClipboardCheck,
+  Users,
 } from 'lucide-react';
 
 interface SidebarMenuProps {
@@ -38,6 +42,8 @@ interface SidebarMenuProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   user: User | null;
+  currentUserProfile: UserProfileRecord | null;
+  featureFlags: FeatureFlagsConfig;
   onSignInGoogle: () => Promise<void>;
   onSignOutGoogle: () => Promise<void>;
   savedPlansCount: number;
@@ -47,6 +53,7 @@ interface SidebarMenuProps {
   onOpenBackupDrive: () => void;
   onOpenMediaComms: () => void;
   onOpenAdmin: () => void;
+  onOpenStudentPicker: () => void;
   adminUsers: UserProfileRecord[];
   adminLogs: ActivityLogRecord[];
   isLoadingAdminStats: boolean;
@@ -60,6 +67,8 @@ const STEP_LABELS: Record<string, { short: string; step: number }> = {
   'tab-library': { short: 'Kịch bản', step: 4 },
   'tab-generator': { short: 'Sinh GA', step: 5 },
   'tab-export': { short: 'Xem & In', step: 6 },
+  'tab-presentation': { short: 'Chiếu 10 Slide', step: 7 },
+  'tab-assessment': { short: 'Đề thi & TT27', step: 8 },
 };
 
 export const SidebarMenu: React.FC<SidebarMenuProps> = ({
@@ -70,6 +79,8 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
   activeTab,
   setActiveTab,
   user,
+  currentUserProfile,
+  featureFlags,
   onSignInGoogle,
   onSignOutGoogle,
   savedPlansCount,
@@ -79,6 +90,7 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
   onOpenBackupDrive,
   onOpenMediaComms,
   onOpenAdmin,
+  onOpenStudentPicker,
   adminUsers,
   adminLogs,
   isLoadingAdminStats,
@@ -89,7 +101,12 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
   const isAdmin = isUserAdmin(user);
   const currentStep = STEP_LABELS[activeTab] || { short: 'Xem & In', step: 6 };
 
-  // Compute real stats from Firestore adminUsers & adminLogs
+  // Feature gates (Admin always sees all tools)
+  const canUseDrive = isAdmin || featureFlags.enableDriveSync;
+  const canUseMediaStudio = isAdmin || featureFlags.enableAiMediaStudio;
+  const canUseResources = isAdmin || featureFlags.enableLearningResources;
+
+  // Compute real stats from Firestore adminUsers & adminLogs (Admin-only)
   const todayKey = getTodayDateKey();
   const loginLogs = adminLogs.filter((l) => l.eventType === 'login');
   const todayLogins = loginLogs.filter((l) => l.dateKey === todayKey).length;
@@ -100,10 +117,9 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
   const totalExported = adminUsers.reduce((acc, u) => acc + (u.exportedCount || 0), 0);
   const onlineCount = adminUsers.filter((u) => u.isOnline).length;
   const nearLimitCount = adminUsers.filter(
-    (u) => u.role !== 'admin' && (u.weeklyLimit || 4) - (u.weeksUsed || 0) <= 1
+    (u) => u.role !== 'admin' && (u.weeklyLimit || 4) < 900 && (u.weeklyLimit || 4) - (u.weeksUsed || 0) <= 1
   ).length;
 
-  // Last 7 days real login chart
   const last7Days: Array<{ key: string; label: string; count: number }> = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
@@ -120,8 +136,13 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
   }
   const last7Total = last7Days.reduce((s, d) => s + d.count, 0);
   const maxDayCount = Math.max(1, ...last7Days.map((d) => d.count));
-
   const sortedUsers = [...adminUsers].sort((a, b) => (b.loginCount || 0) - (a.loginCount || 0));
+
+  // Teacher quota display (non-admin)
+  const teacherLimit = currentUserProfile?.weeklyLimit ?? featureFlags.defaultWeeklyLimit ?? 4;
+  const teacherUsed = currentUserProfile?.weeksUsed ?? 0;
+  const teacherRemaining = Math.max(0, teacherLimit - teacherUsed);
+  const isVipUnlimited = teacherLimit >= 900;
 
   return (
     <aside
@@ -163,7 +184,7 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
 
       {/* Content */}
       <div className="p-3 space-y-2.5 flex-1">
-        {/* Account Row (exact PE SmartPlan 2.0 style) */}
+        {/* Account Row */}
         {user ? (
           <div className="px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -180,10 +201,10 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
               )}
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-900 truncate">
-                  {user.displayName || user.email?.split('@')[0]}
+                  {currentUserProfile?.displayName || user.displayName || user.email?.split('@')[0]}
                 </p>
                 <p className="text-[10px] text-slate-500 truncate">
-                  {isAdmin ? 'Quản trị viên' : 'Tài khoản giáo viên'}
+                  {isAdmin ? 'Quản trị viên (Admin)' : currentUserProfile?.schoolName || 'Tài khoản giáo viên'}
                 </p>
               </div>
             </div>
@@ -207,7 +228,32 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
           </button>
         )}
 
-        {/* Primary Module Links (Matching PE SmartPlan 2.0) */}
+        {/* Teacher Quota Badge (for signed-in non-admin teachers when quota is active) */}
+        {user && !isAdmin && featureFlags.enforceWeeklyQuota && (
+          <div className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-emerald-900 flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5 text-emerald-600" />
+              Hạn mức sử dụng
+            </span>
+            {isVipUnlimited ? (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-extrabold">
+                Không giới hạn
+              </span>
+            ) : (
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold tabular-nums ${
+                  teacherRemaining <= 0
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-white text-emerald-800 border border-emerald-200'
+                }`}
+              >
+                Còn {teacherRemaining}/{teacherLimit} tuần
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Primary Module Links */}
         <div className="space-y-1.5">
           <button
             type="button"
@@ -223,64 +269,130 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
             </span>
           </button>
 
+          {canUseDrive && (
+            <button
+              type="button"
+              onClick={onOpenBackupDrive}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-blue-600" />
+                Sao lưu & Đồng bộ Drive
+              </span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+          )}
+
+          {canUseMediaStudio && (
+            <button
+              type="button"
+              onClick={() => onOpenMediaStudio('image')}
+              className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 text-xs font-bold text-indigo-900 flex items-center justify-between transition cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-indigo-600" />
+                Sản xuất Ảnh & Video AI
+              </span>
+              <span className="text-[10px] font-extrabold px-1.5 py-0.5 bg-indigo-600 text-white rounded">
+                AI
+              </span>
+            </button>
+          )}
+
+          {canUseResources && (
+            <button
+              type="button"
+              onClick={onOpenResources}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Images className="w-4 h-4 text-cyan-600" />
+                Kho Học Liệu 5 Môn
+              </span>
+              <span className="text-[11px] font-bold text-slate-500 tabular-nums">{imageCount}</span>
+            </button>
+          )}
+
+          {/* STRICT ADMIN-ONLY: Truyền thông FB [Admin] */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenMediaComms}
+              className="w-full px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-between shadow-xs transition cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Megaphone className="w-4 h-4 text-amber-400" />
+                Truyền thông FB
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-extrabold">
+                Admin
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* Công Cụ Lên Lớp Trực Tiếp (Dành cho GV đứng lớp) */}
+        <div className="pt-2 border-t border-slate-100 space-y-1.5">
+          <p className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-600">
+            Công Cụ Lên Lớp Trực Tiếp
+          </p>
           <button
             type="button"
-            onClick={onOpenBackupDrive}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
+            onClick={() => setActiveTab('tab-presentation')}
+            className={`w-full px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between transition cursor-pointer ${
+              activeTab === 'tab-presentation'
+                ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
+                : 'bg-teal-50/70 hover:bg-teal-100/70 text-teal-900 border-teal-200'
+            }`}
           >
-            <span className="flex items-center gap-2">
-              <HardDrive className="w-4 h-4 text-blue-600" />
-              Sao lưu & Đồng bộ Drive
+            <span className="flex items-center gap-2 truncate">
+              <Presentation className={`w-4 h-4 shrink-0 ${activeTab === 'tab-presentation' ? 'text-white' : 'text-teal-600'}`} />
+              <span className="truncate">Trình Chiếu 10 Slide</span>
             </span>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+            <span
+              className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded shrink-0 ${
+                activeTab === 'tab-presentation' ? 'bg-white/20 text-white' : 'bg-teal-600 text-white'
+              }`}
+            >
+              Rô-bốt
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={() => onOpenMediaStudio('image')}
-            className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 text-xs font-bold text-indigo-900 flex items-center justify-between transition cursor-pointer"
+            onClick={onOpenStudentPicker}
+            className="w-full px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/70 text-xs font-extrabold text-rose-900 flex items-center justify-between transition cursor-pointer"
           >
-            <span className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-indigo-600" />
-              Sản xuất Ảnh & Video AI
+            <span className="flex items-center gap-2 truncate">
+              <Users className="w-4 h-4 text-rose-600 shrink-0" />
+              <span className="truncate">Vòng Quay Gọi Tên HS</span>
             </span>
-            <span className="text-[10px] font-extrabold px-1.5 py-0.5 bg-indigo-600 text-white rounded">
-              AI
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-600 text-white shrink-0">
+              Vui
             </span>
           </button>
 
           <button
             type="button"
-            onClick={onOpenResources}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
+            onClick={() => setActiveTab('tab-assessment')}
+            className={`w-full px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between transition cursor-pointer ${
+              activeTab === 'tab-assessment'
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                : 'bg-indigo-50/70 hover:bg-indigo-100/70 text-indigo-900 border-indigo-200'
+            }`}
           >
-            <span className="flex items-center gap-2">
-              <Images className="w-4 h-4 text-cyan-600" />
-              Kho Học Liệu 5 Môn
+            <span className="flex items-center gap-2 truncate">
+              <ClipboardCheck className={`w-4 h-4 shrink-0 ${activeTab === 'tab-assessment' ? 'text-white' : 'text-indigo-600'}`} />
+              <span className="truncate">Đề Thi · Ma Trận · TT27</span>
             </span>
-            <span className="text-[11px] font-bold text-slate-500 tabular-nums">{imageCount}</span>
-          </button>
-
-          {/* Dark Truyền thông FB [Admin] button matching screenshot */}
-          <button
-            type="button"
-            onClick={onOpenMediaComms}
-            className="w-full px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-between shadow-xs transition cursor-pointer"
-          >
-            <span className="flex items-center gap-2">
-              <Megaphone className="w-4 h-4 text-amber-400" />
-              Truyền thông FB
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-extrabold">
-              Admin
-            </span>
+            <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'tab-assessment' ? 'text-white' : 'text-indigo-400'}`} />
           </button>
         </div>
 
-        {/* 6 Workflow Steps Quick Navigation */}
+        {/* 8 Workflow Steps Quick Navigation */}
         <div className="pt-2 border-t border-slate-100 space-y-1">
           <p className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-            6 Bước Soạn Giảng
+            Quy Trình Soạn &amp; Dạy Học
           </p>
           {[
             { id: 'tab-scan', label: '1. Quét & Bóc Tách SGK', icon: ScanLine },
@@ -289,6 +401,8 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
             { id: 'tab-library', label: '4. Thư Viện Kịch Bản', icon: Library },
             { id: 'tab-generator', label: '5. Sinh Giáo Án Tuần Mới', icon: Wand2 },
             { id: 'tab-export', label: '6. Xem Trước & In', icon: Printer },
+            { id: 'tab-presentation', label: '7. Trình Chiếu 10 Slide', icon: Presentation },
+            { id: 'tab-assessment', label: '8. Đề Thi & Nhận Xét TT27', icon: ClipboardCheck },
           ].map((step) => {
             const Icon = step.icon;
             const active = activeTab === step.id;
@@ -310,153 +424,144 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
           })}
         </div>
 
-        {/* Thống kê truy cập [Cloud] Widget — Exact match to PE SmartPlan 2.0 Left Sidebar */}
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <Activity className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span className="text-xs font-extrabold text-slate-800 truncate">Thống kê truy...</span>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold flex items-center gap-1">
-                <Cloud className="w-3 h-3" /> Cloud
-              </span>
-              <button
-                type="button"
-                onClick={onRefreshAdminStats}
-                title="Làm mới thống kê Cloud"
-                className="p-1 rounded-md hover:bg-slate-200 text-slate-500 cursor-pointer"
-              >
-                <RefreshCw className={`w-3 h-3 ${isLoadingAdminStats ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-          </div>
-
-          {isAdmin ? (
-            <>
-              {/* 2x2 Mini KPI Grid */}
-              <div className="grid grid-cols-2 gap-1.5">
-                <div className="p-2 rounded-xl bg-white border border-slate-200">
-                  <p className="text-[10px] text-slate-500 font-semibold">Trong ngày</p>
-                  <p className="text-base font-extrabold text-slate-900 tabular-nums">{todayLogins}</p>
-                  <p className="text-[10px] text-slate-400 tabular-nums">Tổng: {totalLogins} ĐN</p>
-                </div>
-                <div className="p-2 rounded-xl bg-white border border-slate-200">
-                  <p className="text-[10px] text-slate-500 font-semibold">Thiết bị</p>
-                  <p className="text-base font-extrabold text-slate-900 tabular-nums">{adminUsers.length}</p>
-                  <p className="text-[10px] text-slate-400 tabular-nums">
-                    {mobileCount} ĐT · {desktopCount} MT
-                  </p>
-                </div>
-                <div className="p-2 rounded-xl bg-white border border-slate-200">
-                  <p className="text-[10px] text-slate-500 font-semibold">Tạo / Tải</p>
-                  <p className="text-sm font-extrabold text-slate-900 tabular-nums">
-                    {totalCreated} / {totalExported}
-                  </p>
-                  <p className="text-[10px] text-slate-400 tabular-nums">{adminUsers.length} tài khoản</p>
-                </div>
-                <div className="p-2 rounded-xl bg-white border border-slate-200">
-                  <p className="text-[10px] text-slate-500 font-semibold">Hết/Sắp hết</p>
-                  <p className="text-sm font-extrabold text-rose-600 tabular-nums">{nearLimitCount} TK</p>
-                  <p className="text-[10px] text-emerald-600 font-semibold tabular-nums">
-                    Online: {onlineCount}
-                  </p>
-                </div>
+        {/* STRICT ADMIN-ONLY: Thống kê truy cập [Cloud] Widget & Quản Trị */}
+        {isAdmin && (
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Activity className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="text-xs font-extrabold text-slate-800 truncate">Thống kê truy...</span>
               </div>
-
-              {/* 7-Day Mini Bar Chart */}
-              <div className="p-2 rounded-xl bg-white border border-slate-200 space-y-1.5">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="font-bold text-slate-600">Lượt đăng nhập 7 ngày</span>
-                  <span className="font-bold text-emerald-700 tabular-nums">{last7Total} lượt</span>
-                </div>
-                <div className="grid grid-cols-7 gap-1 items-end h-10 pt-1">
-                  {last7Days.map((day) => {
-                    const pct = day.count > 0 ? Math.max(18, Math.round((day.count / maxDayCount) * 100)) : 8;
-                    return (
-                      <div key={day.key} className="flex flex-col items-center gap-0.5 h-full justify-end">
-                        <div
-                          className={`w-full rounded-t ${
-                            day.key === todayKey ? 'bg-emerald-600' : 'bg-teal-400'
-                          }`}
-                          style={{ height: `${pct}%` }}
-                          title={`${day.key}: ${day.count} lượt`}
-                        />
-                        <span className="text-[9px] text-slate-400 tabular-nums">{day.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold flex items-center gap-1">
+                  <Cloud className="w-3 h-3" /> Cloud
+                </span>
+                <button
+                  type="button"
+                  onClick={onRefreshAdminStats}
+                  title="Làm mới thống kê Cloud"
+                  className="p-1 rounded-md hover:bg-slate-200 text-slate-500 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3 h-3 ${isLoadingAdminStats ? 'animate-spin' : ''}`} />
+                </button>
               </div>
+            </div>
 
-              {/* Compact Logged-in Accounts Preview */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[10px] px-0.5">
-                  <span className="font-bold text-slate-600">Tài khoản đã đăng nhập</span>
-                  <span className="font-bold text-slate-500 tabular-nums">{adminUsers.length} TK</span>
-                </div>
-                <div className="space-y-1 max-h-36 overflow-y-auto">
-                  {sortedUsers.slice(0, 4).map((u) => {
-                    const remaining = Math.max(0, (u.weeklyLimit || 4) - (u.weeksUsed || 0));
-                    return (
+            {/* 2x2 Mini KPI Grid */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <div className="p-2 rounded-xl bg-white border border-slate-200">
+                <p className="text-[10px] text-slate-500 font-semibold">Trong ngày</p>
+                <p className="text-base font-extrabold text-slate-900 tabular-nums">{todayLogins}</p>
+                <p className="text-[10px] text-slate-400 tabular-nums">Tổng: {totalLogins} ĐN</p>
+              </div>
+              <div className="p-2 rounded-xl bg-white border border-slate-200">
+                <p className="text-[10px] text-slate-500 font-semibold">Thiết bị</p>
+                <p className="text-base font-extrabold text-slate-900 tabular-nums">{adminUsers.length}</p>
+                <p className="text-[10px] text-slate-400 tabular-nums">
+                  {mobileCount} ĐT · {desktopCount} MT
+                </p>
+              </div>
+              <div className="p-2 rounded-xl bg-white border border-slate-200">
+                <p className="text-[10px] text-slate-500 font-semibold">Tạo / Tải</p>
+                <p className="text-sm font-extrabold text-slate-900 tabular-nums">
+                  {totalCreated} / {totalExported}
+                </p>
+                <p className="text-[10px] text-slate-400 tabular-nums">{adminUsers.length} tài khoản</p>
+              </div>
+              <div className="p-2 rounded-xl bg-white border border-slate-200">
+                <p className="text-[10px] text-slate-500 font-semibold">Hết/Sắp hết</p>
+                <p className="text-sm font-extrabold text-rose-600 tabular-nums">{nearLimitCount} TK</p>
+                <p className="text-[10px] text-emerald-600 font-semibold tabular-nums">
+                  Online: {onlineCount}
+                </p>
+              </div>
+            </div>
+
+            {/* 7-Day Mini Bar Chart */}
+            <div className="p-2 rounded-xl bg-white border border-slate-200 space-y-1.5">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="font-bold text-slate-600">Lượt đăng nhập 7 ngày</span>
+                <span className="font-bold text-emerald-700 tabular-nums">{last7Total} lượt</span>
+              </div>
+              <div className="grid grid-cols-7 gap-1 items-end h-10 pt-1">
+                {last7Days.map((day) => {
+                  const pct = day.count > 0 ? Math.max(18, Math.round((day.count / maxDayCount) * 100)) : 8;
+                  return (
+                    <div key={day.key} className="flex flex-col items-center gap-0.5 h-full justify-end">
                       <div
-                        key={u.uid}
-                        className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-bold text-slate-800 truncate">{u.displayName}</p>
-                          <p className="text-[9px] text-slate-400 tabular-nums">
-                            {u.loginCount} ĐN · {u.createdPlansCount} tạo · {u.exportedCount} tải
-                          </p>
-                        </div>
-                        {u.role === 'admin' ? (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold shrink-0">
-                            Admin
-                          </span>
-                        ) : (
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0 tabular-nums ${
-                              remaining <= 0
-                                ? 'bg-rose-100 text-rose-700'
-                                : 'bg-emerald-50 text-emerald-700'
-                            }`}
-                          >
-                            Còn {remaining}/{u.weeklyLimit || 4}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                        className={`w-full rounded-t ${
+                          day.key === todayKey ? 'bg-emerald-600' : 'bg-teal-400'
+                        }`}
+                        style={{ height: `${pct}%` }}
+                        title={`${day.key}: ${day.count} lượt`}
+                      />
+                      <span className="text-[9px] text-slate-400 tabular-nums">{day.label}</span>
+                    </div>
+                  );
+                })}
               </div>
-            </>
-          ) : (
-            <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-[11px] text-slate-600 space-y-1.5">
-              <div className="flex items-center gap-1.5 font-bold text-slate-800">
-                <UserIcon className="w-3.5 h-3.5 text-emerald-600" />
-                {user ? 'Đồng bộ Cloud đang bật' : 'Chưa đăng nhập Cloud'}
-              </div>
-              <p className="text-[10px] text-slate-500 leading-relaxed">
-                {user
-                  ? 'Dữ liệu tuần hiện hành được đồng bộ riêng tư vào tài khoản của bạn.'
-                  : 'Đăng nhập bằng Google để đồng bộ tuần hiện hành, Google Drive và thống kê quản trị.'}
-              </p>
             </div>
-          )}
 
-          {/* Bottom Teal CTA Button matching screenshot */}
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            className="w-full py-2 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-between shadow-xs transition cursor-pointer"
-          >
-            <span className="flex items-center gap-1.5 truncate">
-              <Shield className="w-3.5 h-3.5 shrink-0" />
-              {isAdmin ? `Xem chi tiết (${adminUsers.length} TK · Quản trị)` : 'Mở Trung Tâm Quản Trị'}
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-          </button>
-        </div>
+            {/* Compact Logged-in Accounts Preview */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] px-0.5">
+                <span className="font-bold text-slate-600">Tài khoản đã đăng nhập</span>
+                <span className="font-bold text-slate-500 tabular-nums">{adminUsers.length} TK</span>
+              </div>
+              <div className="space-y-1 max-h-36 overflow-y-auto">
+                {sortedUsers.slice(0, 4).map((u) => {
+                  const limitVal = u.weeklyLimit || 4;
+                  const remaining = Math.max(0, limitVal - (u.weeksUsed || 0));
+                  return (
+                    <div
+                      key={u.uid}
+                      className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-slate-800 truncate">{u.displayName}</p>
+                        <p className="text-[9px] text-slate-400 tabular-nums">
+                          {u.loginCount} ĐN · {u.createdPlansCount} tạo · {u.exportedCount} tải
+                        </p>
+                      </div>
+                      {u.role === 'admin' ? (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold shrink-0">
+                          Admin
+                        </span>
+                      ) : limitVal >= 900 ? (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[9px] font-extrabold shrink-0">
+                          VIP
+                        </span>
+                      ) : (
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0 tabular-nums ${
+                            remaining <= 0
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          Còn {remaining}/{limitVal}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Bottom Teal CTA Button */}
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="w-full py-2 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-between shadow-xs transition cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Shield className="w-3.5 h-3.5 shrink-0" />
+                Xem chi tiết ({adminUsers.length} TK · Quản trị)
+              </span>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );
