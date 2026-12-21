@@ -22,6 +22,7 @@ interface TabExtractSampleProps {
   onChangeTableConfig: (next: LessonTableConfig) => void;
   onApplyMasterToGenerator: (plan: MasterPlanItem) => void;
   showToast: (msg: string) => void;
+  canCustomizeColumns?: boolean;
 }
 
 function formatActivityHeading(row: LessonRow, includeDurationInHeading: boolean): { title: string; subtitle: string } {
@@ -45,6 +46,7 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
   onChangeTableConfig,
   onApplyMasterToGenerator,
   showToast,
+  canCustomizeColumns = true,
 }) => {
   const subjectCfg = SUBJECTS_MAP[activeSubject];
   const [isEditing, setIsEditing] = useState(false);
@@ -74,12 +76,12 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <FileText className={`w-5 h-5 ${subjectCfg.accentText}`} />
-            3. Giáo Án Mẫu & Sửa Trực Tiếp · {subjectCfg.name} (CV 2345 / GDPT 2018)
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+            <FileText className={`w-5 h-5 shrink-0 ${subjectCfg.accentText}`} />
+            <span>3. Giáo Án Mẫu & Sửa Trực Tiếp · {subjectCfg.name} (CV 2345 / GDPT 2018)</span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Mặc định theo mẫu 2 cột chuẩn (Hoạt động của giáo viên | Hoạt động của học sinh). Giáo viên có thể bật/tắt linh hoạt từng cột theo nhu cầu.
@@ -110,11 +112,13 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
       </div>
 
       {/* Flexible Column Layout Selector */}
-      <ColumnLayoutSelector
-        config={tableConfig}
-        onChange={onChangeTableConfig}
-        activeSubject={activeSubject}
-      />
+      {canCustomizeColumns && (
+        <ColumnLayoutSelector
+          config={tableConfig}
+          onChange={onChangeTableConfig}
+          activeSubject={activeSubject}
+        />
+      )}
 
       {/* Grade Sample Switcher */}
       <div className="flex flex-wrap items-center gap-2">
@@ -137,9 +141,9 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
       </div>
 
       {/* Plan Details Preview */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+      <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
         <div className="border-b pb-4">
-          <span className={`px-2.5 py-1 ${subjectCfg.accentSoftBg} ${subjectCfg.accentText} border ${subjectCfg.accentBorder} rounded-lg text-xs font-bold uppercase`}>
+          <span className={`inline-block px-2.5 py-1 ${subjectCfg.accentSoftBg} ${subjectCfg.accentText} border ${subjectCfg.accentBorder} rounded-lg text-[11px] sm:text-xs font-bold uppercase`}>
             {subjectCfg.name} · Khối {currentMasterPlan.grade} · Tiết {currentMasterPlan.lessonNum} · Tuần {currentMasterPlan.week}
           </span>
           <h3 className="font-extrabold text-base text-slate-900 mt-2">{currentMasterPlan.title}</h3>
@@ -147,8 +151,11 @@ export const TabExtractSample: React.FC<TabExtractSampleProps> = ({
         </div>
 
         {/* Dynamic 2 / 3 / 4-Column Table */}
-        <div className="overflow-x-auto border border-slate-300 rounded-xl">
-          <table className="w-full text-xs text-left border-collapse">
+        <p className="sm:hidden text-[11px] text-slate-500 font-medium text-right">
+          ← Vuốt ngang bảng để xem đầy đủ các cột →
+        </p>
+        <div className="overflow-x-auto touch-scroll-x border border-slate-300 rounded-xl">
+          <table className="w-full min-w-[580px] text-xs text-left border-collapse">
             <thead className="bg-slate-50 border-b border-slate-300 text-slate-800 font-bold text-center">
               <tr>
                 {tableConfig.showContentCol && (

@@ -25,6 +25,7 @@ interface TabImageLibraryProps {
   onOpenSmartClean: (image: SgkImageItem) => void;
   showToast: (msg: string) => void;
   onSyncSubjectImages?: () => void;
+  canUseAiVision?: boolean;
 }
 
 export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
@@ -36,6 +37,7 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
   onOpenSmartClean,
   showToast,
   onSyncSubjectImages,
+  canUseAiVision = false,
 }) => {
   const subjectCfg = SUBJECTS_MAP[activeSubject];
   const subjectLessons = MULTI_SUBJECT_CURRICULUM_TREE.filter((l) => l.subject === activeSubject);
@@ -387,14 +389,16 @@ export const TabImageLibrary: React.FC<TabImageLibraryProps> = ({
           >
             <PlusCircle className="w-3 h-3" /> Chèn Vào Kế Hoạch
           </button>
-          <div className="grid grid-cols-3 gap-1">
-            <button
-              onClick={() => onAnalyzeVision(img)}
-              className="py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg text-[9px] font-medium transition flex items-center justify-center gap-0.5"
-              title="Phân tích bằng Gemini Vision"
-            >
-              <Sparkles className="w-2.5 h-2.5" /> Vision
-            </button>
+          <div className={`grid ${canUseAiVision ? 'grid-cols-3' : 'grid-cols-2'} gap-1`}>
+            {canUseAiVision && (
+              <button
+                onClick={() => onAnalyzeVision(img)}
+                className="py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg text-[9px] font-medium transition flex items-center justify-center gap-0.5"
+                title="Phân tích bằng Gemini Vision"
+              >
+                <Sparkles className="w-2.5 h-2.5" /> Vision
+              </button>
+            )}
             <button
               onClick={() => onOpenSmartClean(img)}
               className="py-1 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg text-[9px] font-medium transition flex items-center justify-center gap-0.5"

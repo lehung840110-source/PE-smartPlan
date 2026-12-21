@@ -234,8 +234,8 @@ export const LearningResourcesModal: React.FC<LearningResourcesModalProps> = ({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto flex-1 space-y-5">
-          {/* Quick Links to SGK Images, Scan & AI Media Studio */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Quick Links to SGK Images, Scan & optional AI Media Studio */}
+          <div className={`grid grid-cols-1 ${onOpenMediaStudio ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3`}>
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col justify-between gap-3">
               <div className="flex items-center gap-3">
                 <Images className={`w-6 h-6 ${subjectCfg.accentText} shrink-0`} />
@@ -276,35 +276,37 @@ export const LearningResourcesModal: React.FC<LearningResourcesModalProps> = ({
               </button>
             </div>
 
-            <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/70 flex flex-col justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <Video className="w-6 h-6 text-indigo-600 shrink-0" />
-                <div>
-                  <p className="text-sm font-bold text-indigo-950">Sản Xuất Ảnh & Video AI</p>
-                  <p className="text-xs text-indigo-700">Tạo tranh minh họa & clip bài học</p>
+            {onOpenMediaStudio && (
+              <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/70 flex flex-col justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <Video className="w-6 h-6 text-indigo-600 shrink-0" />
+                  <div>
+                    <p className="text-sm font-bold text-indigo-950">Sản Xuất Ảnh & Video AI</p>
+                    <p className="text-xs text-indigo-700">Tạo tranh minh họa & clip bài học</p>
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => {
+                      onClose();
+                      onOpenMediaStudio('image');
+                    }}
+                    className="flex-1 px-2.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Tạo Ảnh AI
+                  </button>
+                  <button
+                    onClick={() => {
+                      onClose();
+                      onOpenMediaStudio('video');
+                    }}
+                    className="flex-1 px-2.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Tạo Video AI
+                  </button>
                 </div>
               </div>
-              <div className="flex gap-1.5">
-                <button
-                  onClick={() => {
-                    onClose();
-                    onOpenMediaStudio?.('image');
-                  }}
-                  className="flex-1 px-2.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  Tạo Ảnh AI
-                </button>
-                <button
-                  onClick={() => {
-                    onClose();
-                    onOpenMediaStudio?.('video');
-                  }}
-                  className="flex-1 px-2.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  Tạo Video AI
-                </button>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Filter & Add Toolbar */}

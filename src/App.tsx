@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { User } from 'firebase/auth';
 import { Header } from './components/Header';
 import { SidebarMenu } from './components/SidebarMenu';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { TabScan } from './components/TabScan';
 import { TabImageLibrary } from './components/TabImageLibrary';
 import { TabExtractSample } from './components/TabExtractSample';
@@ -136,18 +137,20 @@ function getInitialSeason(): SeasonTheme {
 }
 
 function getInitialUiVisibility(): UiVisibilityConfig {
+  const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 1024;
   try {
     const raw = localStorage.getItem('smartplan_ui_visibility');
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        return { ...DEFAULT_UI_VISIBILITY, ...parsed };
+        const merged = { ...DEFAULT_UI_VISIBILITY, ...parsed };
+        return isCompactViewport ? { ...merged, sidebarOpen: false } : merged;
       }
     }
   } catch {
     // ignore
   }
-  return DEFAULT_UI_VISIBILITY;
+  return isCompactViewport ? { ...DEFAULT_UI_VISIBILITY, sidebarOpen: false } : DEFAULT_UI_VISIBILITY;
 }
 
 function getInitialTableConfig(): LessonTableConfig {
@@ -320,6 +323,16 @@ export default function App() {
     void loadFeatureFlags().then((flags) => setFeatureFlags(flags));
   }, []);
 
+  // Redirect non-admin users away from locked extended tabs if feature flags change
+  useEffect(() => {
+    if (isAdmin) return;
+    if (activeTab === 'tab-presentation' && !featureFlags.enablePresentationStudio) {
+      setActiveTab('tab-export');
+    } else if (activeTab === 'tab-assessment' && !featureFlags.enableAssessmentSuite) {
+      setActiveTab('tab-export');
+    }
+  }, [isAdmin, activeTab, featureFlags.enablePresentationStudio, featureFlags.enableAssessmentSuite]);
+
   const handleSaveFeatureFlags = async (nextFlags: FeatureFlagsConfig) => {
     if (!isUserAdmin(user)) return;
     await saveFeatureFlags(nextFlags);
@@ -353,7 +366,12 @@ export default function App() {
               localStorage.setItem('smartplan_season_theme', cloudState.seasonTheme);
             }
             if (cloudState.uiVisibility) {
-              const mergedVis = { ...DEFAULT_UI_VISIBILITY, ...cloudState.uiVisibility };
+              const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 1024;
+              const mergedVis = {
+                ...DEFAULT_UI_VISIBILITY,
+                ...cloudState.uiVisibility,
+                ...(isCompactViewport ? { sidebarOpen: false } : {}),
+              };
               setUiVisibility(mergedVis);
               localStorage.setItem('smartplan_ui_visibility', JSON.stringify(mergedVis));
             }
@@ -909,6 +927,10 @@ export default function App() {
 
   // Gemini Vision AI Analysis (Subject-aware)
   const handleAnalyzeVision = async (img: SgkImageItem) => {
+    if (!isAdmin && !featureFlags.enableAiVisionScan) {
+      showToast('Tính năng Gemini Vision AI hiện đang được Quản trị viên khóa để tiết kiệm tài nguyên.');
+      return;
+    }
     const cfg = SUBJECTS_MAP[activeSubject];
     setIsAnalyzingVision(true);
     showToast(`Gemini Vision AI đang phân tích học liệu SGK môn ${cfg.name}...`);
@@ -1113,11 +1135,11 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 antialiased font-sans">
-      {/* Toast Notification */}
+      {/* Toast Notification (lifted above mobile bottom bar on smartphones) */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center space-x-3 z-50 border border-slate-700 animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-20 md:bottom-5 left-3 right-3 sm:left-auto sm:right-5 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center space-x-3 z-50 border border-slate-700 animate-in fade-in slide-in-from-bottom-3 duration-200 max-w-md">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-          <span className="text-xs font-medium">{toastMessage}</span>
+          <span className="text-xs font-medium leading-snug">{toastMessage}</span>
         </div>
       )}
 
@@ -1178,7 +1200,9 @@ export default function App() {
         onOpenAdmin={() => {
           if (isAdmin) setIsAdminPanelOpen(true);
         }}
-        onOpenStudentPicker={() => setIsStudentPickerOpen(true)}
+        onOpenStudentPicker={() => {
+          if (isAdmin || featureFlags.enableStudentPicker) setIsStudentPickerOpen(true);
+        }}
         currentWeek={week}
         onChangeWeek={handleChangeWeek}
         onSaveCurrentWeek={handleSaveCurrentWeekToCloud}
@@ -1218,7 +1242,9 @@ export default function App() {
           onOpenAdmin={() => {
             if (isAdmin) setIsAdminPanelOpen(true);
           }}
-          onOpenStudentPicker={() => setIsStudentPickerOpen(true)}
+          onOpenStudentPicker={() => {
+            if (isAdmin || featureFlags.enableStudentPicker) setIsStudentPickerOpen(true);
+          }}
           adminUsers={adminUsers}
           adminLogs={adminLogs}
           isLoadingAdminStats={isLoadingAdminStats}
@@ -1226,10 +1252,10 @@ export default function App() {
         />
 
         {/* Main Content Viewport */}
-        <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col gap-5">
+        <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-2.5 sm:px-6 lg:px-8 py-3.5 sm:py-5 pb-24 md:pb-8 flex flex-col gap-4 sm:gap-5">
           {/* Admin-Configured Global Notice Banner */}
           {featureFlags.maintenanceNotice.trim() && (
-            <div className="px-4 py-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold flex items-center gap-2.5 no-print">
+            <div className="px-3.5 sm:px-4 py-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs sm:text-sm font-semibold flex items-center gap-2.5 no-print">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
               <span>{featureFlags.maintenanceNotice}</span>
             </div>
@@ -1237,7 +1263,7 @@ export default function App() {
 
           {/* Teacher Blocked / Quota Exceeded Notice */}
           {quotaBlockedReason && (
-            <div className="px-4 py-3 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs sm:text-sm font-semibold flex items-center gap-2.5 no-print">
+            <div className="px-3.5 sm:px-4 py-3 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs sm:text-sm font-semibold flex items-center gap-2.5 no-print">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{quotaBlockedReason}</span>
             </div>
@@ -1246,7 +1272,7 @@ export default function App() {
           {/* Flexible Customizable Seasonal Banner (matching Sửa Banner / Ẩn banner in PE SmartPlan 2.0) */}
           {uiVisibility.showBanner && (
             <div
-              className={`rounded-2xl bg-gradient-to-r ${SEASON_BANNER_CLASSES[seasonTheme]} text-white px-5 py-4 shadow-sm no-print`}
+              className={`rounded-2xl bg-gradient-to-r ${SEASON_BANNER_CLASSES[seasonTheme]} text-white px-3.5 py-3.5 sm:px-5 sm:py-4 shadow-sm no-print`}
             >
               {isEditingBanner ? (
                 <div className="space-y-2.5">
@@ -1303,27 +1329,33 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('tab-presentation')}
-                      className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
-                    >
-                      <Presentation className="w-3.5 h-3.5" /> Trình Chiếu 10 Slide
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsStudentPickerOpen(true)}
-                      className="px-3 py-1.5 bg-rose-500 hover:bg-rose-400 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
-                    >
-                      <Users className="w-3.5 h-3.5" /> Gọi Tên HS
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('tab-assessment')}
-                      className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ClipboardCheck className="w-3.5 h-3.5 text-amber-200" /> Đề Thi &amp; TT27
-                    </button>
+                    {(isAdmin || featureFlags.enablePresentationStudio) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('tab-presentation')}
+                        className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <Presentation className="w-3.5 h-3.5" /> Trình Chiếu 10 Slide
+                      </button>
+                    )}
+                    {(isAdmin || featureFlags.enableStudentPicker) && (
+                      <button
+                        type="button"
+                        onClick={() => setIsStudentPickerOpen(true)}
+                        className="px-3 py-1.5 bg-rose-500 hover:bg-rose-400 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <Users className="w-3.5 h-3.5" /> Gọi Tên HS
+                      </button>
+                    )}
+                    {(isAdmin || featureFlags.enableAssessmentSuite) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('tab-assessment')}
+                        className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5 text-amber-200" /> Đề Thi &amp; TT27
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleSaveCurrentWeekToCloud()}
@@ -1385,6 +1417,7 @@ export default function App() {
               onAnalyzeVision={handleAnalyzeVision}
               onOpenSmartClean={handleOpenSmartClean}
               existingImages={subjectImages}
+              canUseAiVision={isAdmin || featureFlags.enableAiVisionScan}
             />
           )}
 
@@ -1398,6 +1431,7 @@ export default function App() {
               onOpenSmartClean={handleOpenSmartClean}
               showToast={showToast}
               onSyncSubjectImages={handleSyncSubjectImages}
+              canUseAiVision={isAdmin || featureFlags.enableAiVisionScan}
             />
           )}
 
@@ -1421,6 +1455,7 @@ export default function App() {
                 showToast(`Đã chuyển giáo án mẫu ${SUBJECTS_MAP[activeSubject].name} sang Trình sinh bài giảng!`);
               }}
               showToast={showToast}
+              canCustomizeColumns={isAdmin || featureFlags.enableColumnCustomizer}
             />
           )}
 
@@ -1465,12 +1500,21 @@ export default function App() {
               onSwitchToExport={handleSwitchToExportFromGenerator}
               onSwitchToMasterTemplate={() => setActiveTab('tab-extract')}
               showToast={showToast}
-              onOpenImport={() => setIsImportModalOpen(true)}
+              onOpenImport={() => {
+                if (isAdmin || featureFlags.enableLessonImport) {
+                  setIsImportModalOpen(true);
+                } else {
+                  showToast('Tính năng Nhập file giáo án hiện đang được Quản trị viên khóa.');
+                }
+              }}
               onNavigateToScan={() => {
                 setActiveTab('tab-scan');
                 showToast(`Chuyển sang Quét & Bóc Tách SGK ${SUBJECTS_MAP[activeSubject].name}!`);
               }}
               onNavigateToLibrary={() => setActiveTab('tab-img-library')}
+              canUseAiGenerator={isAdmin || featureFlags.enableAiLessonGenerator}
+              canImportLesson={isAdmin || featureFlags.enableLessonImport}
+              canCustomizeColumns={isAdmin || featureFlags.enableColumnCustomizer}
             />
           )}
 
@@ -1523,7 +1567,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'tab-presentation' && (
+          {activeTab === 'tab-presentation' && (isAdmin || featureFlags.enablePresentationStudio) && (
             <TabPresentationStudio
               activeSubject={activeSubject}
               grade={grade}
@@ -1533,13 +1577,17 @@ export default function App() {
               lessonRows={lessonRows}
               schoolSettings={schoolSettings}
               subjectImages={subjectImages}
-              onOpenStudentPicker={() => setIsStudentPickerOpen(true)}
+              onOpenStudentPicker={() => {
+                if (isAdmin || featureFlags.enableStudentPicker) setIsStudentPickerOpen(true);
+              }}
               lastPickedStudent={lastPickedStudent}
               showToast={showToast}
+              canUseAiSlides={isAdmin || featureFlags.enableAiSlideGenerator}
+              canUseStudentPicker={isAdmin || featureFlags.enableStudentPicker}
             />
           )}
 
-          {activeTab === 'tab-assessment' && (
+          {activeTab === 'tab-assessment' && (isAdmin || featureFlags.enableAssessmentSuite) && (
             <TabAssessmentSuite
               activeSubject={activeSubject}
               grade={grade}
@@ -1548,6 +1596,7 @@ export default function App() {
               title={title}
               schoolSettings={schoolSettings}
               showToast={showToast}
+              canUseAiExam={isAdmin || featureFlags.enableAiExamGenerator}
             />
           )}
         </main>
@@ -1600,7 +1649,7 @@ export default function App() {
       />
 
       <ImportLessonModal
-        isOpen={isImportModalOpen}
+        isOpen={(isAdmin || featureFlags.enableLessonImport) && isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
         onLessonImported={handleLessonImported}
         showToast={showToast}
@@ -1620,22 +1669,26 @@ export default function App() {
 
       {/* Kho Học Liệu Số 5 Môn */}
       <LearningResourcesModal
-        isOpen={isResourcesModalOpen}
+        isOpen={(isAdmin || featureFlags.enableLearningResources) && isResourcesModalOpen}
         onClose={() => setIsResourcesModalOpen(false)}
         activeSubject={activeSubject}
         images={images}
         onGoToImageLibrary={() => setActiveTab('tab-img-library')}
         onGoToScan={() => setActiveTab('tab-scan')}
-        onOpenMediaStudio={(m) => {
-          setMediaStudioMode(m);
-          setIsMediaStudioOpen(true);
-        }}
+        onOpenMediaStudio={
+          isAdmin || featureFlags.enableAiMediaStudio
+            ? (m) => {
+                setMediaStudioMode(m);
+                setIsMediaStudioOpen(true);
+              }
+            : undefined
+        }
         showToast={showToast}
       />
 
       {/* Xưởng Sản Xuất Học Liệu Tạo Ảnh & Video AI */}
       <MediaStudioModal
-        isOpen={isMediaStudioOpen}
+        isOpen={(isAdmin || featureFlags.enableAiMediaStudio) && isMediaStudioOpen}
         onClose={() => setIsMediaStudioOpen(false)}
         initialMode={mediaStudioMode}
         activeSubject={activeSubject}
@@ -1648,7 +1701,7 @@ export default function App() {
 
       {/* Sao Lưu, Phục Hồi & Đồng Bộ Google Drive + Lưu Tuần Hiện Hành */}
       <BackupDriveModal
-        isOpen={isBackupDriveOpen}
+        isOpen={(isAdmin || featureFlags.enableDriveSync) && isBackupDriveOpen}
         onClose={() => setIsBackupDriveOpen(false)}
         user={user}
         onSignInGoogle={handleSignInGoogle}
@@ -1733,7 +1786,7 @@ export default function App() {
 
       {/* Trò Chơi Ngẫu Nhiên Gọi Tên Học Sinh (z-[60] hiển thị cả trên chế độ Trình Chiếu Toàn Màn Hình) */}
       <StudentPickerModal
-        isOpen={isStudentPickerOpen}
+        isOpen={(isAdmin || featureFlags.enableStudentPicker) && isStudentPickerOpen}
         onClose={() => setIsStudentPickerOpen(false)}
         defaultClassName={`Lớp ${grade}A1`}
         onStudentSelected={(studentName) => {
@@ -1832,6 +1885,18 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* Mobile Fixed Bottom Thumb Navigation */}
+      <MobileBottomNav
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        sidebarOpen={uiVisibility.sidebarOpen}
+        onToggleSidebar={() => handleUpdateUiVisibility({ sidebarOpen: !uiVisibility.sidebarOpen })}
+        canUsePresentation={isAdmin || featureFlags.enablePresentationStudio}
+        canUseStudentPicker={isAdmin || featureFlags.enableStudentPicker}
+        onOpenStudentPicker={() => {
+          if (isAdmin || featureFlags.enableStudentPicker) setIsStudentPickerOpen(true);
+        }}
+      />
     </div>
   );
 }

@@ -40,8 +40,11 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
   onTriggerApplause,
   compact = false,
 }) => {
-  const [isOpen, setIsOpen] = useState(!compact);
+  const [isOpen, setIsOpen] = useState(
+    () => !compact && (typeof window === 'undefined' || window.innerWidth >= 768)
+  );
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isLoadingVoice, setIsLoadingVoice] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [customBubble, setCustomBubble] = useState<string>('');
@@ -64,8 +67,16 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
       if (voiceEnabled) {
         speakVietnamese(externalMessage, {
           rate: speechRate,
-          onStart: () => setIsSpeaking(true),
-          onEnd: () => setIsSpeaking(false),
+          mood: moodOverride || 'happy',
+          onLoading: () => setIsLoadingVoice(true),
+          onStart: () => {
+            setIsLoadingVoice(false);
+            setIsSpeaking(true);
+          },
+          onEnd: () => {
+            setIsLoadingVoice(false);
+            setIsSpeaking(false);
+          },
         });
       }
     }
@@ -75,6 +86,7 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
   useEffect(() => {
     setCustomBubble('');
     stopSpeaking();
+    setIsLoadingVoice(false);
     setIsSpeaking(false);
   }, [currentSlideTitle, currentSlideScript]);
 
@@ -94,8 +106,14 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
     if (!voiceEnabled) return;
     speakVietnamese(text, {
       rate: speechRate,
-      onStart: () => setIsSpeaking(true),
+      mood,
+      onLoading: () => setIsLoadingVoice(true),
+      onStart: () => {
+        setIsLoadingVoice(false);
+        setIsSpeaking(true);
+      },
       onEnd: () => {
+        setIsLoadingVoice(false);
         setIsSpeaking(false);
         setLocalMood('happy');
       },
@@ -105,7 +123,7 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
   const handleIntroLesson = () => {
     playBellStart();
     speakNow(
-      `Xin chào quý thầy cô và các bạn học sinh lớp ${grade} thân mến! Mình là Rô-bốt MiMi. Chào mừng các bạn đến với tiết học môn ${subjectName}, bài học hôm nay là: ${lessonTitle}. Chúng mình cùng học thật vui và giơ tay thật nhiều nhé!`,
+      `Em xin kính chào quý thầy cô và chào các bạn học sinh lớp ${grade} thân mến! Mình là MiMi, bạn nhỏ đồng hành cùng lớp mình hôm nay. Chào mừng các bạn đến với tiết học môn ${subjectName}, bài học: ${lessonTitle}. Chúng mình cùng học thật vui và giơ tay phát biểu thật nhiều nhé!`,
       'happy'
     );
   };
@@ -114,9 +132,9 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
     playApplause();
     onTriggerApplause?.();
     const praises = [
-      'Hoan hô! Câu trả lời vô cùng xuất sắc! Rô-bốt MiMi tặng bạn một tràng pháo tay thật giòn và một ngôi sao vàng nhé!',
-      'Tuyệt vời quá! Các bạn lớp mình hôm nay vừa thông minh vừa tự tin. Cả lớp vỗ tay khen bạn nào!',
-      'Quá giỏi luôn! Thầy cô và MiMi rất tự hào về tinh thần học tập sôi nổi của các bạn!',
+      'Hoan hô! Bạn trả lời đúng và hay quá! MiMi tặng bạn một tràng pháo tay thật giòn và một ngôi sao vàng nhé!',
+      'Tuyệt vời quá các bạn ơi! Lớp mình hôm nay vừa thông minh vừa tự tin. Cả lớp vỗ tay khen bạn nào!',
+      'Giỏi quá đi thôi! Thầy cô và MiMi rất tự hào về tinh thần học tập sôi nổi của các bạn!',
     ];
     const picked = praises[Math.floor(Math.random() * praises.length)];
     speakNow(picked, 'celebrating');
@@ -124,106 +142,199 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
 
   const handleEncourage = () => {
     speakNow(
-      'Cố lên các bạn nhỏ ơi! Không sao cả, suy nghĩ thêm một chút nữa hoặc nhờ đồng đội trong tổ trợ giúp nhé. MiMi tin các bạn chắc chắn làm được!',
+      'Cố lên các bạn ơi! Không sao đâu nhé, chúng mình suy nghĩ thêm một chút nữa hoặc nhờ các bạn trong tổ gợi ý nha. MiMi tin bạn chắc chắn làm được!',
       'encouraging'
     );
   };
 
   const handleStopVoice = () => {
     stopSpeaking();
+    setIsLoadingVoice(false);
     setIsSpeaking(false);
   };
 
-  // Expressive Vector Robot Character (Rô-bốt MiMi)
-  const RobotAvatarSvg = ({ size = 72 }: { size?: number }) => {
-    const faceGlow =
+  // Expressive Vietnamese Primary Student Robot (Rô-bốt MiMi mặc đồng phục áo trắng & đeo khăn quàng đỏ)
+  const RobotAvatarSvg = ({ size = 76 }: { size?: number }) => {
+    const antennaGlow =
       activeMood === 'celebrating'
         ? '#f59e0b'
         : activeMood === 'encouraging'
         ? '#0ea5e9'
         : activeMood === 'speaking'
         ? '#10b981'
-        : '#14b8a6';
+        : '#ef4444';
 
     return (
       <svg
         width={size}
         height={size}
-        viewBox="0 0 96 96"
+        viewBox="0 0 110 116"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         className={`shrink-0 transition-transform duration-300 ${
-          activeMood === 'celebrating' ? 'scale-105 -rotate-3' : activeMood === 'speaking' ? 'scale-[1.03]' : ''
+          activeMood === 'celebrating' ? 'scale-105 -rotate-2' : activeMood === 'speaking' ? 'scale-[1.03]' : ''
         }`}
-        aria-label="Trợ lý Rô-bốt MiMi"
+        aria-label="Trợ lý Rô-bốt MiMi học sinh đeo khăn quàng đỏ"
       >
-        {/* Antenna */}
-        <line x1="48" y1="10" x2="48" y2="22" stroke="#0f766e" strokeWidth="3.5" strokeLinecap="round" />
-        <circle cx="48" cy="9" r="5" fill={faceGlow} />
-        <circle cx="48" cy="9" r="2.2" fill="#ffffff" />
+        {/* Cute antenna with glowing star orb */}
+        <line x1="55" y1="8" x2="55" y2="20" stroke="#0f766e" strokeWidth="3.5" strokeLinecap="round" />
+        <circle cx="55" cy="8" r="5.5" fill={antennaGlow} />
+        <circle cx="53.5" cy="6.5" r="2" fill="#ffffff" />
 
-        {/* Ears / Headphones */}
-        <rect x="12" y="34" width="9" height="22" rx="4.5" fill="#0d9488" />
-        <rect x="75" y="34" width="9" height="22" rx="4.5" fill="#0d9488" />
+        {/* Friendly side ear-pods */}
+        <rect x="13" y="33" width="10" height="22" rx="5" fill="#0d9488" stroke="#0f766e" strokeWidth="1.5" />
+        <rect x="87" y="33" width="10" height="22" rx="5" fill="#0d9488" stroke="#0f766e" strokeWidth="1.5" />
 
-        {/* Head shell */}
-        <rect x="20" y="21" width="56" height="44" rx="16" fill="#f8fafc" stroke="#0f766e" strokeWidth="3" />
+        {/* Robot Head Shell (smooth pearl white) */}
+        <rect x="22" y="19" width="66" height="47" rx="18" fill="#ffffff" stroke="#0f766e" strokeWidth="3" />
+        {/* Cute little student cap accent / brow highlight */}
+        <path d="M35 23.5 H75" stroke="#ccfbf1" strokeWidth="2.5" strokeLinecap="round" />
 
-        {/* Visor screen */}
-        <rect x="27" y="28" width="42" height="28" rx="10" fill="#0f172a" />
+        {/* Glossy Dark Visor Face */}
+        <rect x="30" y="27" width="50" height="31" rx="12" fill="#0f172a" />
 
-        {/* Eyes */}
+        {/* Expressive Eyes */}
         {activeMood === 'celebrating' ? (
           <>
-            <path d="M34 40 Q38 34 42 40" stroke="#fbbf24" strokeWidth="3.2" strokeLinecap="round" fill="none" />
-            <path d="M54 40 Q58 34 62 40" stroke="#fbbf24" strokeWidth="3.2" strokeLinecap="round" fill="none" />
+            <path d="M38 41 Q43 34 48 41" stroke="#fbbf24" strokeWidth="3.4" strokeLinecap="round" fill="none" />
+            <path d="M62 41 Q67 34 72 41" stroke="#fbbf24" strokeWidth="3.4" strokeLinecap="round" fill="none" />
           </>
         ) : isBlinking ? (
           <>
-            <line x1="34" y1="39" x2="42" y2="39" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" />
-            <line x1="54" y1="39" x2="62" y2="39" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" />
+            <line x1="38" y1="40" x2="48" y2="40" stroke="#38bdf8" strokeWidth="3.2" strokeLinecap="round" />
+            <line x1="62" y1="40" x2="72" y2="40" stroke="#38bdf8" strokeWidth="3.2" strokeLinecap="round" />
           </>
         ) : (
           <>
-            <circle cx="38" cy="39" r="4.3" fill="#38bdf8" />
-            <circle cx="39.5" cy="37.5" r="1.5" fill="#ffffff" />
-            <circle cx="58" cy="39" r="4.3" fill="#38bdf8" />
-            <circle cx="59.5" cy="37.5" r="1.5" fill="#ffffff" />
+            <circle cx="43" cy="40" r="4.8" fill="#38bdf8" />
+            <circle cx="44.8" cy="38.2" r="1.7" fill="#ffffff" />
+            <circle cx="67" cy="40" r="4.8" fill="#38bdf8" />
+            <circle cx="68.8" cy="38.2" r="1.7" fill="#ffffff" />
           </>
         )}
 
-        {/* Cheeks */}
-        <circle cx="32" cy="45.5" r="2.2" fill="#fb7185" opacity="0.65" />
-        <circle cx="64" cy="45.5" r="2.2" fill="#fb7185" opacity="0.65" />
+        {/* Rosy Student Cheeks */}
+        <ellipse cx="36" cy="47.5" rx="3.2" ry="2.1" fill="#fb7185" opacity="0.75" />
+        <ellipse cx="74" cy="47.5" rx="3.2" ry="2.1" fill="#fb7185" opacity="0.75" />
 
         {/* Mouth */}
         {activeMood === 'speaking' ? (
-          <ellipse cx="48" cy="48" rx="6" ry="4" fill="#34d399" />
+          <>
+            <ellipse cx="55" cy="49.5" rx="6.5" ry="4.5" fill="#34d399" />
+            <path d="M51 50 Q55 53 59 50" stroke="#065f46" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+          </>
         ) : activeMood === 'thinking' ? (
-          <line x1="43" y1="48" x2="53" y2="48" stroke="#94a3b8" strokeWidth="2.6" strokeLinecap="round" />
+          <line x1="49" y1="50" x2="61" y2="50" stroke="#94a3b8" strokeWidth="2.8" strokeLinecap="round" />
         ) : (
-          <path d="M41 46.5 Q48 53 55 46.5" stroke="#34d399" strokeWidth="2.8" strokeLinecap="round" fill="none" />
+          <path d="M47 48 Q55 55.5 63 48" stroke="#34d399" strokeWidth="3" strokeLinecap="round" fill="none" />
         )}
 
-        {/* Neck & Torso */}
-        <rect x="42" y="65" width="12" height="5" rx="2" fill="#0f766e" />
-        <rect x="27" y="69" width="42" height="20" rx="10" fill="#0d9488" />
-        <rect x="38" y="74" width="20" height="9" rx="4.5" fill="#ccfbf1" />
-        <circle cx="48" cy="78.5" r="2.6" fill={faceGlow} />
+        {/* Neck */}
+        <rect x="48" y="66" width="14" height="5" rx="2" fill="#cbd5e1" stroke="#64748b" strokeWidth="1.2" />
 
-        {/* Waving Left/Right Arms */}
+        {/* Waving Arms in White Short-Sleeve Uniform */}
+        <g>
+          {/* Left arm */}
+          <path
+            d={activeMood === 'celebrating' ? 'M31 76 Q17 65 18 52' : 'M31 76 Q19 81 18 91'}
+            stroke="#94a3b8"
+            strokeWidth="6.5"
+            strokeLinecap="round"
+          />
+          {/* Left white uniform sleeve */}
+          <path
+            d={activeMood === 'celebrating' ? 'M32 76 L23 68' : 'M32 76 L23 82'}
+            stroke="#ffffff"
+            strokeWidth="10"
+            strokeLinecap="round"
+          />
+          <path
+            d={activeMood === 'celebrating' ? 'M32 76 L23 68' : 'M32 76 L23 82'}
+            stroke="#cbd5e1"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <circle cx={activeMood === 'celebrating' ? 18 : 18} cy={activeMood === 'celebrating' ? 51 : 92} r="4.5" fill="#0d9488" />
+
+          {/* Right arm */}
+          <path
+            d={activeMood === 'speaking' || activeMood === 'celebrating' ? 'M79 76 Q93 64 92 50' : 'M79 76 Q91 81 92 91'}
+            stroke="#94a3b8"
+            strokeWidth="6.5"
+            strokeLinecap="round"
+          />
+          {/* Right white uniform sleeve */}
+          <path
+            d={activeMood === 'speaking' || activeMood === 'celebrating' ? 'M78 76 L87 67' : 'M78 76 L87 82'}
+            stroke="#ffffff"
+            strokeWidth="10"
+            strokeLinecap="round"
+          />
+          <path
+            d={activeMood === 'speaking' || activeMood === 'celebrating' ? 'M78 76 L87 67' : 'M78 76 L87 82'}
+            stroke="#cbd5e1"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <circle cx={92} cy={activeMood === 'speaking' || activeMood === 'celebrating' ? 49 : 92} r="4.5" fill="#0d9488" />
+        </g>
+
+        {/* Vietnamese Primary School Uniform: Crisp White Collared Shirt */}
         <path
-          d={activeMood === 'celebrating' ? 'M26 75 Q14 66 15 55' : 'M26 75 Q17 78 16 85'}
-          stroke="#0f766e"
-          strokeWidth="5"
-          strokeLinecap="round"
+          d="M31 75 C31 70 36 69 42 69 H68 C74 69 79 70 79 75 L81 98 C81 102 77 104 72 104 H38 C33 104 29 102 29 98 Z"
+          fill="#ffffff"
+          stroke="#94a3b8"
+          strokeWidth="2.2"
         />
+
+        {/* Navy Blue School Uniform Skirt / Trousers Waistband */}
         <path
-          d={activeMood === 'speaking' || activeMood === 'celebrating' ? 'M70 75 Q82 65 81 54' : 'M70 75 Q79 78 80 85'}
-          stroke="#0f766e"
-          strokeWidth="5"
-          strokeLinecap="round"
+          d="M30 96 H80 L79 105 C79 108.5 75.5 111 71 111 H39 C34.5 111 31 108.5 31 105 Z"
+          fill="#1e3a8a"
+          stroke="#172554"
+          strokeWidth="1.8"
         />
+        {/* Crisp shirt placket & buttons */}
+        <line x1="55" y1="84" x2="55" y2="96" stroke="#e2e8f0" strokeWidth="1.6" />
+        <circle cx="55" cy="92" r="1.4" fill="#94a3b8" />
+
+        {/* Golden Student Name Badge on Left Chest */}
+        <rect x="64" y="81" width="10" height="6" rx="1.5" fill="#fef08a" stroke="#ca8a04" strokeWidth="1.1" />
+        <line x1="66" y1="84" x2="72" y2="84" stroke="#b45309" strokeWidth="1.1" strokeLinecap="round" />
+
+        {/* White Shirt Collar Flaps */}
+        <path d="M40 69 L51 77 L55 73 L46 69 Z" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.4" />
+        <path d="M70 69 L59 77 L55 73 L64 69 Z" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.4" />
+
+        {/* ICONIC BRIGHT RED PIONEER NECKERCHIEF (KHĂN QUÀNG ĐỎ) */}
+        {/* Scarf wrap around collar */}
+        <path
+          d="M36 71 Q45 79 55 81 Q65 79 74 71 L71 68.5 Q62 74.5 55 75.5 Q48 74.5 39 68.5 Z"
+          fill="#dc2626"
+          stroke="#991b1b"
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+        {/* Flowing left scarf tail */}
+        <path
+          d="M52 81 L44 97 L51 99 L55 84 Z"
+          fill="#ef4444"
+          stroke="#991b1b"
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+        {/* Flowing right scarf tail */}
+        <path
+          d="M58 81 L66 98 L59 100 L55 84 Z"
+          fill="#dc2626"
+          stroke="#991b1b"
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+        {/* Center neckerchief knot */}
+        <rect x="50.5" y="76.5" width="9" height="7" rx="2.5" fill="#b91c1c" stroke="#7f1d1d" strokeWidth="1.2" />
+        {/* Subtle silk highlight on knot */}
+        <path d="M52.5 78.5 H57.5" stroke="#fca5a5" strokeWidth="1.2" strokeLinecap="round" />
       </svg>
     );
   };
@@ -233,13 +344,13 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-white/95 border border-emerald-300 shadow-lg hover:bg-emerald-50 transition cursor-pointer"
-        title="Mở Trợ lý Rô-bốt MiMi"
+        className="flex items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-white/95 border border-rose-200 shadow-lg hover:bg-emerald-50 transition cursor-pointer"
+        title="Mở Trợ lý Rô-bốt MiMi đeo khăn quàng đỏ"
       >
-        <RobotAvatarSvg size={42} />
+        <RobotAvatarSvg size={46} />
         <div className="text-left pr-1">
           <p className="text-xs font-extrabold text-emerald-950 leading-tight">Rô-bốt MiMi</p>
-          <p className="text-[11px] text-emerald-700 font-semibold leading-tight">Mở trợ lý lên lớp</p>
+          <p className="text-[11px] text-rose-600 font-bold leading-tight">Bạn nhỏ khăn quàng đỏ</p>
         </div>
         <ChevronUp className="w-4 h-4 text-emerald-700" />
       </button>
@@ -247,13 +358,13 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
   }
 
   return (
-    <div className="w-full max-w-md rounded-2xl bg-white/95 backdrop-blur-sm border border-emerald-200 shadow-xl overflow-hidden text-slate-800">
+    <div className="w-full max-w-[calc(100vw-1.25rem)] sm:max-w-md rounded-2xl bg-white/95 backdrop-blur-sm border border-emerald-200 shadow-xl overflow-hidden text-slate-800">
       {/* Header */}
       <div className="px-3.5 py-2.5 bg-gradient-to-r from-emerald-700 to-teal-700 text-white flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <MessageSquare className="w-4 h-4 text-amber-300 shrink-0" />
           <span className="text-xs font-extrabold truncate">
-            Trợ Lý Rô-bốt MiMi · Đồng Hành Lên Lớp
+            Rô-bốt MiMi · Bạn Học Sinh Khăn Quàng Đỏ
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -265,7 +376,7 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
               if (!next) handleStopVoice();
             }}
             className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 transition cursor-pointer"
-            title={voiceEnabled ? 'Tắt giọng đọc tiếng Việt' : 'Bật giọng đọc tiếng Việt'}
+            title={voiceEnabled ? 'Tắt giọng đọc thiếu nhi' : 'Bật giọng đọc thiếu nhi'}
           >
             {voiceEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
           </button>
@@ -273,7 +384,7 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
             type="button"
             onClick={() => setSpeechRate((r) => (r === 1 ? 1.15 : r === 1.15 ? 0.9 : 1))}
             className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-bold tabular-nums cursor-pointer"
-            title="Chỉnh tốc độ đọc của Rô-bốt"
+            title="Chỉnh tốc độ đọc của MiMi"
           >
             {speechRate}x
           </button>
@@ -291,9 +402,15 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
       {/* Robot + Speech Bubble */}
       <div className="p-3.5 flex items-start gap-3">
         <div className="flex flex-col items-center gap-1">
-          <RobotAvatarSvg size={72} />
-          <span className="text-[10px] font-bold text-emerald-700">
-            {isSpeaking ? 'Đang nói...' : activeMood === 'celebrating' ? 'Chúc mừng!' : 'Sẵn sàng'}
+          <RobotAvatarSvg size={82} />
+          <span className="text-[10px] font-extrabold text-emerald-700 text-center leading-tight">
+            {isLoadingVoice
+              ? 'Đang mở giọng...'
+              : isSpeaking
+              ? 'Đang nói...'
+              : activeMood === 'celebrating'
+              ? 'Chúc mừng!'
+              : 'Giọng thiếu nhi'}
           </span>
         </div>
 
@@ -304,7 +421,7 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
 
           {/* 1-Click Classroom Controls */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {isSpeaking ? (
+            {isSpeaking || isLoadingVoice ? (
               <button
                 type="button"
                 onClick={handleStopVoice}

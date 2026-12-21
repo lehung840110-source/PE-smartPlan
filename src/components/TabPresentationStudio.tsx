@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { LessonRow, SchoolSettings, SgkImageItem, SubjectId } from '../types/gdtc';
 import { SUBJECTS_MAP } from '../data/multiSubjectData';
 import {
@@ -60,6 +61,8 @@ interface TabPresentationStudioProps {
   subjectImages: SgkImageItem[];
   onOpenStudentPicker: () => void;
   lastPickedStudent?: string | null;
+  canUseAiSlides?: boolean;
+  canUseStudentPicker?: boolean;
   showToast: (msg: string) => void;
 }
 
@@ -82,6 +85,8 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
   subjectImages,
   onOpenStudentPicker,
   lastPickedStudent,
+  canUseAiSlides = false,
+  canUseStudentPicker = true,
   showToast,
 }) => {
   const subjectCfg = SUBJECTS_MAP[activeSubject];
@@ -206,11 +211,26 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
 
   const activeSlide = slides[currentIdx] || slides[0];
 
-  // Reset per-slide timer when changing slides
+  const slideScrollRef = useRef<HTMLDivElement>(null);
+
+  // Reset per-slide timer and scroll position when changing slides
   useEffect(() => {
     setTimerRunning(false);
     setTimerLeft(activeSlide?.timerSeconds || 180);
+    if (slideScrollRef.current) {
+      slideScrollRef.current.scrollTop = 0;
+    }
   }, [currentIdx, activeSlide?.timerSeconds]);
+
+  // Lock background page scroll while presenting fullscreen
+  useEffect(() => {
+    if (!isPresenting) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isPresenting]);
 
   // Keyboard navigation in Fullscreen Presentation Mode
   useEffect(() => {
@@ -278,6 +298,10 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
   };
 
   const handleGenerateSlidesWithAI = async () => {
+    if (!canUseAiSlides) {
+      showToast('Tính năng AI Thiết Kế 10 Slide hiện đang được Quản trị viên khóa để tránh tiêu tốn tài nguyên API.');
+      return;
+    }
     setIsGeneratingAi(true);
     try {
       const res = await fetch('/api/ai/generate-slides', {
@@ -393,30 +417,33 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
       .map(
         (s, idx) => `
       <section class="slide ${idx === 0 ? 'active' : ''}">
-        <div class="meta">${s.phaseLabel} · ${subjectCfg.name} Lớp ${grade}</div>
-        <h1>${s.title}</h1>
-        <p class="sub">${s.subtitle}</p>
-        <ul>${s.bullets.map((b) => `<li>${b}</li>`).join('')}</ul>
-        ${s.robotScript ? `<div class="robot"><strong>Rô-bốt MiMi:</strong> ${s.robotScript}</div>` : ''}
+        <div class="slide-inner">
+          <div class="meta">${s.phaseLabel} · ${subjectCfg.name} Lớp ${grade}</div>
+          <h1>${s.title}</h1>
+          <p class="sub">${s.subtitle}</p>
+          <ul>${s.bullets.map((b) => `<li>${b}</li>`).join('')}</ul>
+          ${s.robotScript ? `<div class="robot"><strong>Rô-bốt MiMi:</strong> ${s.robotScript}</div>` : ''}
+        </div>
       </section>`
       )
       .join('\n');
 
-    const doc = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${title} - Smart Plan 2.0</title>
+    const doc = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} - Smart Plan 2.0</title>
     <style>
-      body{margin:0;font-family:system-ui,sans-serif;background:#0f172a;color:#fff;display:flex;flex-direction:column;height:100vh}
-      .slide{display:none;flex:1;padding:48px 72px;box-sizing:border-box;background:linear-gradient(135deg,#064e3b,#0f172a)}
-      .slide.active{display:flex;flex-direction:column;justify-content:center}
+      body{margin:0;font-family:system-ui,sans-serif;background:#0f172a;color:#fff;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+      .slide{display:none;flex:1;min-height:0;overflow-y:auto;padding:36px 56px;box-sizing:border-box;background:linear-gradient(135deg,#064e3b,#0f172a)}
+      .slide.active{display:flex;flex-direction:column}
+      .slide-inner{margin:auto 0;padding:8px 0}
       .meta{color:#6ee7b7;font-weight:700;margin-bottom:12px}
-      h1{font-size:42px;margin:0 0 12px;color:#fef08a}
-      .sub{font-size:22px;color:#e2e8f0;margin:0 0 24px}
-      ul{font-size:24px;line-height:1.7}
-      .robot{margin-top:24px;padding:16px 20px;border-radius:14px;background:rgba(255,255,255,.12);font-size:18px}
-      .nav{display:flex;justify-content:space-between;padding:14px 28px;background:#020617}
+      h1{font-size:clamp(26px,3.2vw,42px);line-height:1.35;margin:0 0 12px;color:#fef08a;word-break:break-word}
+      .sub{font-size:clamp(16px,1.8vw,22px);line-height:1.45;color:#e2e8f0;margin:0 0 24px}
+      ul{font-size:clamp(17px,1.9vw,24px);line-height:1.7}
+      .robot{margin-top:24px;padding:16px 20px;border-radius:14px;background:rgba(255,255,255,.12);font-size:18px;line-height:1.5}
+      .nav{display:flex;justify-content:space-between;align-items:center;padding:14px 28px;background:#020617;flex-shrink:0}
       button{padding:10px 22px;border-radius:10px;border:none;font-weight:700;cursor:pointer;background:#10b981;color:#fff}
     </style></head><body>${htmlSlides}
     <div class="nav"><button onclick="go(-1)">← Trang trước</button><span id="c">1 / ${slides.length}</span><button onclick="go(1)">Trang sau →</button></div>
-    <script>let i=0,s=document.querySelectorAll('.slide');function go(d){s[i].classList.remove('active');i=Math.max(0,Math.min(s.length-1,i+d));s[i].classList.add('active');document.getElementById('c').textContent=(i+1)+' / '+s.length;}document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')go(1);if(e.key==='ArrowLeft')go(-1);});</script>
+    <script>let i=0,s=document.querySelectorAll('.slide');function go(d){s[i].classList.remove('active');i=Math.max(0,Math.min(s.length-1,i+d));s[i].classList.add('active');s[i].scrollTop=0;document.getElementById('c').textContent=(i+1)+' / '+s.length;}document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')go(1);if(e.key==='ArrowLeft')go(-1);});</script>
     </body></html>`;
 
     const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
@@ -446,7 +473,11 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
       <div
         className={`relative w-full overflow-hidden flex flex-col justify-between transition-colors duration-300 ${
           activeTheme.stageBgClass
-        } ${fullscreen ? 'h-full p-6 sm:p-10' : 'aspect-video rounded-2xl border border-slate-200 shadow-md p-5 sm:p-7'}`}
+        } ${
+          fullscreen
+            ? 'h-full px-4 py-3 sm:px-8 sm:py-5 lg:px-10 lg:py-6'
+            : 'min-h-[360px] sm:min-h-[420px] rounded-2xl border border-slate-200 shadow-md p-4 sm:p-6'
+        }`}
       >
         {/* Confetti Celebration Overlay */}
         {confettiBurst && (
@@ -467,8 +498,8 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
         )}
 
         {/* Top Slide Meta Bar */}
-        <div className="flex items-center justify-between gap-3 z-10">
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 sm:gap-3 z-10">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-bold leading-snug">
             <span className={activeTheme.mutedTextClass}>{activeSlide.phaseLabel}</span>
             <span className="opacity-40">·</span>
             <span className={activeTheme.bodyTextClass}>
@@ -477,7 +508,7 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
           </div>
 
           {fullscreen && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {[0, 1, 2, 3].map((teamIdx) => (
                 <button
                   key={teamIdx}
@@ -503,26 +534,27 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
           )}
         </div>
 
-        {/* Main Slide Content */}
-        <div className="flex-1 flex flex-col justify-center gap-4 my-3 z-10 overflow-y-auto">
-          <div className="space-y-1.5">
-            <h2
-              className={`font-extrabold tracking-tight leading-tight text-balance ${activeTheme.titleTextClass} ${
-                fullscreen ? 'text-3xl sm:text-5xl' : 'text-xl sm:text-2xl'
-              }`}
-            >
-              {activeSlide.title}
-            </h2>
-            {activeSlide.subtitle && (
-              <p
-                className={`font-semibold ${activeTheme.mutedTextClass} ${
-                  fullscreen ? 'text-lg sm:text-xl' : 'text-xs sm:text-sm'
+        {/* Main Slide Content — uses inner my-auto so vertical centering NEVER clips the top when scrolling */}
+        <div ref={slideScrollRef} className="flex-1 min-h-0 overflow-y-auto my-2 sm:my-3 z-10 flex flex-col pr-1">
+          <div className={`my-auto flex flex-col gap-3 sm:gap-4 ${fullscreen ? 'py-1.5 pb-14 sm:pb-12' : 'py-1'}`}>
+            <div className="space-y-1.5 shrink-0">
+              <h2
+                className={`font-extrabold tracking-tight leading-snug break-words pt-0.5 ${activeTheme.titleTextClass} ${
+                  fullscreen ? 'text-2xl sm:text-3xl lg:text-4xl xl:text-[42px]' : 'text-lg sm:text-2xl'
                 }`}
               >
-                {activeSlide.subtitle}
-              </p>
-            )}
-          </div>
+                {activeSlide.title}
+              </h2>
+              {activeSlide.subtitle && (
+                <p
+                  className={`font-semibold leading-normal break-words ${activeTheme.mutedTextClass} ${
+                    fullscreen ? 'text-base sm:text-lg lg:text-xl' : 'text-xs sm:text-sm'
+                  }`}
+                >
+                  {activeSlide.subtitle}
+                </p>
+              )}
+            </div>
 
           {/* KIND: WARMUP TRUE/FALSE GAME */}
           {activeSlide.kind === 'warmup_game' && activeSlide.warmupStatements && (
@@ -532,10 +564,10 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
                 return (
                   <div
                     key={idx}
-                    className={`p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3 ${activeTheme.cardBgClass}`}
+                    className={`p-3.5 sm:p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3 ${activeTheme.cardBgClass}`}
                   >
                     <div className="flex-1 min-w-[200px] space-y-1">
-                      <p className={`font-bold ${activeTheme.bodyTextClass} ${fullscreen ? 'text-xl' : 'text-sm'}`}>
+                      <p className={`font-bold leading-snug break-words ${activeTheme.bodyTextClass} ${fullscreen ? 'text-lg sm:text-xl' : 'text-sm'}`}>
                         Câu {idx + 1}: {st.statement}
                       </p>
                       {isRev && (
@@ -588,7 +620,7 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
               <div className="lg:col-span-8">
                 {ytId ? (
-                  <div className="aspect-video w-full rounded-2xl overflow-hidden border-2 border-white/30 shadow-lg bg-black">
+                  <div className={`aspect-video w-full rounded-2xl overflow-hidden border-2 border-white/30 shadow-lg bg-black ${fullscreen ? 'max-h-[46vh] mx-auto' : ''}`}>
                     <iframe
                       title={activeSlide.title}
                       src={`https://www.youtube.com/embed/${ytId}?rel=0`}
@@ -598,12 +630,12 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
                     />
                   </div>
                 ) : (
-                  <div className={`p-6 rounded-2xl text-center space-y-3 ${activeTheme.cardBgClass}`}>
+                  <div className={`p-5 sm:p-6 rounded-2xl text-center space-y-3 ${activeTheme.cardBgClass}`}>
                     <Youtube className="w-12 h-12 text-red-600 mx-auto" />
-                    <p className={`font-extrabold ${activeTheme.titleTextClass} ${fullscreen ? 'text-xl' : 'text-sm'}`}>
+                    <p className={`font-extrabold leading-snug break-words ${activeTheme.titleTextClass} ${fullscreen ? 'text-xl' : 'text-sm'}`}>
                       Chưa dán liên kết Video YouTube cho trang này
                     </p>
-                    <p className={`text-xs sm:text-sm ${activeTheme.bodyTextClass}`}>
+                    <p className={`text-xs sm:text-sm leading-snug break-words ${activeTheme.bodyTextClass}`}>
                       Từ khóa gợi ý: <strong>{activeSlide.youtubeSearchQuery || `${subjectCfg.name} lớp ${grade} ${title}`}</strong>
                     </p>
                     <button
@@ -625,11 +657,11 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
                 <p className={`text-xs font-extrabold uppercase tracking-wider ${activeTheme.mutedTextClass}`}>
                   Nhiệm vụ khi xem video
                 </p>
-                <ul className={`space-y-2 ${activeTheme.bodyTextClass} ${fullscreen ? 'text-lg' : 'text-xs sm:text-sm'}`}>
+                <ul className={`space-y-2 leading-relaxed ${activeTheme.bodyTextClass} ${fullscreen ? 'text-base sm:text-lg' : 'text-xs sm:text-sm'}`}>
                   {activeSlide.bullets.map((b, i) => (
                     <li key={i} className="flex items-start gap-2">
-                      <span className="font-extrabold">•</span>
-                      <span>{b}</span>
+                      <span className="font-extrabold shrink-0">•</span>
+                      <span className="flex-1 min-w-0 break-words">{b}</span>
                     </li>
                   ))}
                 </ul>
@@ -646,7 +678,7 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
                 const isCorrect = chosen === q.correctIndex;
                 return (
                   <div key={q.id} className={`p-4 rounded-2xl space-y-3 ${activeTheme.cardBgClass}`}>
-                    <p className={`font-extrabold ${activeTheme.titleTextClass} ${fullscreen ? 'text-2xl' : 'text-sm sm:text-base'}`}>
+                    <p className={`font-extrabold leading-snug break-words ${activeTheme.titleTextClass} ${fullscreen ? 'text-lg sm:text-xl lg:text-2xl' : 'text-sm sm:text-base'}`}>
                       Câu {qIdx + 1}: {q.question}
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -670,13 +702,13 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
                             type="button"
                             onClick={() => handleQuizPick(q.id, oIdx, q.correctIndex, q.explanation)}
                             className={`p-3 rounded-xl border text-left font-bold flex items-center gap-2.5 transition cursor-pointer ${btnStyle} ${
-                              fullscreen ? 'text-lg' : 'text-xs sm:text-sm'
+                              fullscreen ? 'text-base sm:text-lg' : 'text-xs sm:text-sm'
                             }`}
                           >
                             <span className="w-7 h-7 rounded-lg bg-black/15 flex items-center justify-center font-extrabold shrink-0">
                               {letter}
                             </span>
-                            <span className="flex-1">{opt}</span>
+                            <span className="flex-1 min-w-0 break-words leading-snug">{opt}</span>
                             {hasAnswered && isThisCorrect && <CheckCircle2 className="w-5 h-5 shrink-0" />}
                             {hasAnswered && isThisChosen && !isThisCorrect && <XCircle className="w-5 h-5 shrink-0" />}
                           </button>
@@ -739,21 +771,21 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
                             +{box.stars} <Star className="w-3.5 h-3.5 fill-amber-400" />
                           </span>
                         </div>
-                        <p className={`font-extrabold ${activeTheme.titleTextClass} ${fullscreen ? 'text-lg' : 'text-sm'}`}>
+                        <p className={`font-extrabold leading-snug break-words ${activeTheme.titleTextClass} ${fullscreen ? 'text-lg' : 'text-sm'}`}>
                           {box.question}
                         </p>
-                        <p className={`text-xs font-semibold ${activeTheme.mutedTextClass}`}>
+                        <p className={`text-xs font-semibold leading-snug break-words ${activeTheme.mutedTextClass}`}>
                           Gợi ý đáp án: {box.answer}
                         </p>
                       </>
                     ) : (
                       <>
-                        <div className="p-3 bg-white/15 rounded-xl">
+                        <div className="p-3 bg-white/15 rounded-xl shrink-0">
                           <Gift className="w-8 h-8 text-amber-200" />
                         </div>
-                        <div>
-                          <p className="text-base sm:text-lg font-extrabold">{box.label}</p>
-                          <p className="text-xs text-white/85">Bấm để mở câu hỏi (+{box.stars} sao thưởng)</p>
+                        <div className="min-w-0">
+                          <p className="text-base sm:text-lg font-extrabold leading-snug">{box.label}</p>
+                          <p className="text-xs text-white/85 leading-snug">Bấm để mở câu hỏi (+{box.stars} sao thưởng)</p>
                         </div>
                       </>
                     )}
@@ -766,14 +798,14 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
           {/* KIND: PRACTICE WITH LIVE COUNTDOWN TIMER */}
           {activeSlide.kind === 'practice' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-              <div className={`lg:col-span-7 p-5 rounded-2xl space-y-2.5 ${activeTheme.cardBgClass}`}>
-                <ul className={`space-y-3 ${activeTheme.bodyTextClass} ${fullscreen ? 'text-xl' : 'text-sm'}`}>
+              <div className={`lg:col-span-7 p-4 sm:p-5 rounded-2xl space-y-2.5 ${activeTheme.cardBgClass}`}>
+                <ul className={`space-y-2.5 sm:space-y-3 leading-relaxed ${activeTheme.bodyTextClass} ${fullscreen ? 'text-lg sm:text-xl' : 'text-sm'}`}>
                   {activeSlide.bullets.map((b, i) => (
                     <li key={i} className="flex items-start gap-2.5">
-                      <span className={`px-2 py-0.5 rounded-lg text-xs font-extrabold shrink-0 ${activeTheme.accentBgClass}`}>
+                      <span className={`px-2 py-0.5 rounded-lg text-xs font-extrabold shrink-0 mt-0.5 ${activeTheme.accentBgClass}`}>
                         {i + 1}
                       </span>
-                      <span className="font-semibold">{b}</span>
+                      <span className="font-semibold flex-1 min-w-0 break-words">{b}</span>
                     </li>
                   ))}
                 </ul>
@@ -835,20 +867,20 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
             <div
               className={`grid grid-cols-1 ${
                 activeSlide.imageUrl ? 'lg:grid-cols-12' : ''
-              } gap-5 items-center`}
+              } gap-4 sm:gap-5 items-center`}
             >
               <div
-                className={`${activeSlide.imageUrl ? 'lg:col-span-7' : ''} p-5 rounded-2xl space-y-3 ${
+                className={`${activeSlide.imageUrl ? 'lg:col-span-7' : ''} p-4 sm:p-5 rounded-2xl space-y-3 ${
                   activeTheme.cardBgClass
                 }`}
               >
-                <ul className={`space-y-3 ${activeTheme.bodyTextClass} ${fullscreen ? 'text-2xl leading-relaxed' : 'text-sm leading-relaxed'}`}>
+                <ul className={`space-y-2.5 sm:space-y-3 leading-relaxed ${activeTheme.bodyTextClass} ${fullscreen ? 'text-lg sm:text-xl lg:text-2xl' : 'text-sm'}`}>
                   {activeSlide.bullets.map((b, i) => (
                     <li key={i} className="flex items-start gap-3">
-                      <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 mt-0.5 ${activeTheme.accentBgClass}`}>
+                      <span className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 mt-0.5 ${activeTheme.accentBgClass}`}>
                         {i + 1}
                       </span>
-                      <span className="font-semibold">{b}</span>
+                      <span className="font-semibold flex-1 min-w-0 break-words">{b}</span>
                     </li>
                   ))}
                 </ul>
@@ -861,11 +893,11 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
                     alt={activeSlide.imageCaption || activeSlide.title}
                     referrerPolicy="no-referrer"
                     className={`w-full object-contain rounded-xl bg-white ${
-                      fullscreen ? 'max-h-[46vh]' : 'max-h-52'
+                      fullscreen ? 'max-h-[36vh] lg:max-h-[42vh]' : 'max-h-52'
                     }`}
                   />
                   {activeSlide.imageCaption && (
-                    <p className={`text-xs font-semibold text-center mt-2 ${activeTheme.mutedTextClass}`}>
+                    <p className={`text-xs sm:text-sm font-semibold leading-snug break-words text-center mt-2 ${activeTheme.mutedTextClass}`}>
                       {activeSlide.imageCaption}
                     </p>
                   )}
@@ -873,10 +905,11 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
 
-        {/* Bottom Progress Indicator */}
-        <div className="flex items-center justify-between gap-3 z-10">
+        {/* Bottom Progress Indicator (left-aligned with page count so Robot MiMi at bottom-right never covers text) */}
+        <div className={`shrink-0 flex items-center gap-3 z-10 ${fullscreen ? 'pr-44 sm:pr-56' : 'justify-between'}`}>
           <div className="flex items-center gap-1 flex-1 max-w-md">
             {slides.map((s, idx) => (
               <button
@@ -890,7 +923,7 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
               />
             ))}
           </div>
-          <span className={`text-xs font-extrabold tabular-nums ${activeTheme.mutedTextClass}`}>
+          <span className={`text-xs font-extrabold tabular-nums shrink-0 ${activeTheme.mutedTextClass}`}>
             Trang {currentIdx + 1} / {slides.length}
           </span>
         </div>
@@ -900,60 +933,69 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* FULLSCREEN CLASSROOM PRESENTATION OVERLAY */}
-      {isPresenting && (
-        <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col">
-          <div className="flex-1 relative overflow-hidden">
-            {renderSlideStage(true)}
+      {/* FULLSCREEN CLASSROOM PRESENTATION OVERLAY (Portaled to document.body to avoid Tailwind space-y margin interference) */}
+      {isPresenting &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[55] w-screen h-[100dvh] bg-slate-950 flex flex-col overflow-hidden">
+            <div className="flex-1 min-h-0 relative overflow-hidden">
+              {renderSlideStage(true)}
 
-            {/* Floating Interactive Classroom Robot Assistant (bottom-right) */}
-            <div className="fixed bottom-20 right-5 z-50">
-              <ClassroomRobotAssistant
-                lessonTitle={title}
-                subjectName={subjectCfg.name}
-                grade={grade}
-                currentSlideTitle={activeSlide?.title || ''}
-                currentSlideScript={activeSlide?.robotScript || ''}
-                moodOverride={robotMood}
-                externalMessage={robotAnnouncement}
-                onTriggerStudentPicker={onOpenStudentPicker}
-                onTriggerApplause={triggerConfetti}
-              />
+              {/* Floating Interactive Classroom Robot Assistant (bottom-right above dock) */}
+              <div className="absolute bottom-2.5 sm:bottom-3.5 right-2.5 sm:right-5 left-2.5 sm:left-auto z-40 flex justify-end pointer-events-none">
+                <div className="pointer-events-auto max-w-full">
+                  <ClassroomRobotAssistant
+                    compact
+                    lessonTitle={title}
+                    subjectName={subjectCfg.name}
+                    grade={grade}
+                    currentSlideTitle={activeSlide?.title || ''}
+                    currentSlideScript={activeSlide?.robotScript || ''}
+                    moodOverride={robotMood}
+                    externalMessage={robotAnnouncement}
+                    onTriggerStudentPicker={canUseStudentPicker ? onOpenStudentPicker : undefined}
+                    onTriggerApplause={triggerConfetti}
+                  />
+                </div>
+              </div>
             </div>
-          </div>
 
-          {/* Teacher Standing Classroom Control Dock */}
-          <div className="h-16 px-4 sm:px-6 bg-slate-950/95 border-t border-slate-800 text-white flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            {/* Teacher Standing Classroom Control Dock */}
+            <div className="shrink-0 min-h-[60px] py-2 px-2.5 sm:px-6 pb-safe bg-slate-950/95 border-t border-slate-800 text-white flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={goPrev}
                 disabled={currentIdx === 0}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs sm:text-sm font-bold flex items-center gap-1 cursor-pointer"
+                className="min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs sm:text-sm font-bold flex items-center gap-1 cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4" /> Trước
+                <ChevronLeft className="w-4 h-4" /> <span className="hidden xs:inline sm:inline">Trước</span>
               </button>
-              <span className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-extrabold tabular-nums">
-                {currentIdx + 1} / {slides.length}
+              <span className="px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs sm:text-sm font-extrabold tabular-nums">
+                {currentIdx + 1}/{slides.length}
               </span>
               <button
                 type="button"
                 onClick={goNext}
                 disabled={currentIdx === slides.length - 1}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-xs sm:text-sm font-extrabold flex items-center gap-1 cursor-pointer"
+                className="min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-xs sm:text-sm font-extrabold flex items-center gap-1 cursor-pointer"
               >
-                Tiếp <ChevronRight className="w-4 h-4" />
+                <span className="hidden xs:inline sm:inline">Tiếp</span> <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto">
-              <button
-                type="button"
-                onClick={onOpenStudentPicker}
-                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <Users className="w-4 h-4 text-amber-300" /> Vòng Quay Gọi Tên
-              </button>
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar touch-scroll-x">
+              {canUseStudentPicker && (
+                <button
+                  type="button"
+                  onClick={onOpenStudentPicker}
+                  className="min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
+                >
+                  <Users className="w-4 h-4 text-amber-300" />
+                  <span className="hidden sm:inline">Vòng Quay Gọi Tên</span>
+                  <span className="sm:hidden">Gọi HS</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -963,15 +1005,17 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
                   setRobotMood('celebrating');
                   setRobotAnnouncement('Hoan hô! Cả lớp cùng thưởng một tràng pháo tay thật giòn nhé!');
                 }}
-                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
               >
-                <Sparkles className="w-4 h-4" /> Vỗ Tay Chúc Mừng
+                <Sparkles className="w-4 h-4" />
+                <span className="hidden sm:inline">Vỗ Tay Chúc Mừng</span>
+                <span className="sm:hidden">Vỗ tay</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSoundEnabled((s) => !s)}
-                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
+                className="min-w-[40px] min-h-[40px] p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center cursor-pointer shrink-0"
                 title={soundEnabled ? 'Tắt hiệu ứng âm thanh' : 'Bật hiệu ứng âm thanh'}
               >
                 {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
@@ -983,17 +1027,20 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
                   stopSpeaking();
                   setIsPresenting(false);
                 }}
-                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="min-h-[40px] px-2.5 sm:px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
               >
-                <Minimize2 className="w-4 h-4" /> Thoát Trình Chiếu
+                <Minimize2 className="w-4 h-4" />
+                <span className="hidden sm:inline">Thoát Trình Chiếu</span>
+                <span className="sm:hidden">Thoát</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* STUDIO TOP ACTION BAR */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div className="space-y-1">
           <h2 className="text-lg font-extrabold text-slate-900">
             Thiết Kế Giáo Án Trình Chiếu Tương Tác ({slides.length} Trang) · {subjectCfg.name} Lớp {grade}
@@ -1004,15 +1051,17 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={isGeneratingAi}
-            onClick={() => void handleGenerateSlidesWithAI()}
-            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-          >
-            {isGeneratingAi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-            AI Thiết Kế 10 Slide
-          </button>
+          {canUseAiSlides && (
+            <button
+              type="button"
+              disabled={isGeneratingAi}
+              onClick={() => void handleGenerateSlidesWithAI()}
+              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              {isGeneratingAi ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+              AI Thiết Kế 10 Slide
+            </button>
+          )}
 
           <button
             type="button"
@@ -1022,13 +1071,15 @@ export const TabPresentationStudio: React.FC<TabPresentationStudioProps> = ({
             <RefreshCw className="w-3.5 h-3.5" /> Đồng bộ từ Giáo án
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenStudentPicker}
-            className="px-3.5 py-2 bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-          >
-            <Users className="w-4 h-4" /> Gọi Tên Ngẫu Nhiên
-          </button>
+          {canUseStudentPicker && (
+            <button
+              type="button"
+              onClick={onOpenStudentPicker}
+              className="px-3.5 py-2 bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Users className="w-4 h-4" /> Gọi Tên Ngẫu Nhiên
+            </button>
+          )}
 
           <button
             type="button"

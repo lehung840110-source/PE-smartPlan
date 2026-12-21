@@ -55,6 +55,9 @@ interface TabGeneratorProps {
   onOpenImport: () => void;
   onNavigateToScan?: () => void;
   onNavigateToLibrary?: () => void;
+  canUseAiGenerator?: boolean;
+  canImportLesson?: boolean;
+  canCustomizeColumns?: boolean;
 }
 
 export const TabGenerator: React.FC<TabGeneratorProps> = ({
@@ -78,6 +81,9 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   showToast,
   onOpenImport,
   onNavigateToScan,
+  canUseAiGenerator = false,
+  canImportLesson = false,
+  canCustomizeColumns = true,
 }) => {
   const subjectCfg = SUBJECTS_MAP[activeSubject];
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
@@ -151,6 +157,10 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   };
 
   const handleGenerateWithAI = async () => {
+    if (!canUseAiGenerator) {
+      showToast('Tính năng AI Sinh Giáo Án hiện đang được Quản trị viên tạm khóa để bảo vệ tài nguyên.');
+      return;
+    }
     setIsGeneratingAi(true);
     showToast(`Gemini AI đang soạn kế hoạch bài dạy môn ${subjectCfg.name} Lớp ${grade}...`);
 
@@ -297,12 +307,12 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Wand2 className={`w-5 h-5 ${subjectCfg.accentText}`} />
-            5. Sinh Giáo Án Tuần Mới · {subjectCfg.name} (CV 2345)
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+            <Wand2 className={`w-5 h-5 shrink-0 ${subjectCfg.accentText}`} />
+            <span>5. Sinh Giáo Án Tuần Mới · {subjectCfg.name} (CV 2345)</span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Tùy biến bài giảng theo mẫu 2 cột chuẩn hoặc bật thêm cột Nội dung / Thời lượng / Sơ đồ theo nhu cầu của giáo viên.
@@ -310,29 +320,33 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={handleGenerateWithAI}
-            disabled={isGeneratingAi}
-            className={`px-3.5 py-2 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs disabled:opacity-60 whitespace-nowrap`}
-          >
-            {isGeneratingAi ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Sparkles className="w-4 h-4" />
-            )}
-            <span>{isGeneratingAi ? 'AI Đang Soạn...' : 'AI Sinh Giáo Án (Gemini)'}</span>
-          </button>
+          {canUseAiGenerator && (
+            <button
+              onClick={handleGenerateWithAI}
+              disabled={isGeneratingAi}
+              className={`px-3.5 py-2 ${subjectCfg.accentBg} ${subjectCfg.accentBgHover} text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs disabled:opacity-60 whitespace-nowrap cursor-pointer`}
+            >
+              {isGeneratingAi ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4" />
+              )}
+              <span>{isGeneratingAi ? 'AI Đang Soạn...' : 'AI Sinh Giáo Án (Gemini)'}</span>
+            </button>
+          )}
 
-          <button
-            onClick={onOpenImport}
-            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Upload className="w-4 h-4 text-blue-600" /> Nạp File Word
-          </button>
+          {canImportLesson && (
+            <button
+              onClick={onOpenImport}
+              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Upload className="w-4 h-4 text-blue-600" /> Nạp File Word
+            </button>
+          )}
 
           <button
             onClick={onSwitchToExport}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap cursor-pointer"
           >
             <Printer className="w-4 h-4" />
             <span>Xem Trước & In (Tab 6)</span>
@@ -342,15 +356,17 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
       </div>
 
       {/* Flexible Column Layout Selector */}
-      <ColumnLayoutSelector
-        config={tableConfig}
-        onChange={onChangeTableConfig}
-        activeSubject={activeSubject}
-      />
+      {canCustomizeColumns && (
+        <ColumnLayoutSelector
+          config={tableConfig}
+          onChange={onChangeTableConfig}
+          activeSubject={activeSubject}
+        />
+      )}
 
       {/* Lesson Metadata Form */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">Tuần Dạy</label>
             <select
@@ -438,8 +454,11 @@ export const TabGenerator: React.FC<TabGeneratorProps> = ({
         </div>
 
         {/* Dynamic 2 / 3 / 4-Column Editable Table */}
-        <div className="overflow-x-auto border border-slate-300 rounded-xl mt-4">
-          <table className="w-full text-xs text-left border-collapse">
+        <p className="sm:hidden text-[11px] text-slate-500 font-medium text-right mt-2">
+          ← Vuốt ngang bảng để chỉnh sửa đầy đủ các cột →
+        </p>
+        <div className="overflow-x-auto touch-scroll-x border border-slate-300 rounded-xl mt-2 sm:mt-4">
+          <table className="w-full min-w-[620px] text-xs text-left border-collapse">
             <thead className="bg-slate-50 border-b border-slate-300 text-slate-800 font-bold text-center">
               <tr>
                 {tableConfig.showContentCol && (

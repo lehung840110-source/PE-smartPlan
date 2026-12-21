@@ -32,6 +32,7 @@ import {
   Presentation,
   ClipboardCheck,
   Users,
+  X,
 } from 'lucide-react';
 
 interface SidebarMenuProps {
@@ -105,6 +106,9 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
   const canUseDrive = isAdmin || featureFlags.enableDriveSync;
   const canUseMediaStudio = isAdmin || featureFlags.enableAiMediaStudio;
   const canUseResources = isAdmin || featureFlags.enableLearningResources;
+  const canUseStudentPicker = isAdmin || featureFlags.enableStudentPicker;
+  const canUsePresentation = isAdmin || featureFlags.enablePresentationStudio;
+  const canUseAssessment = isAdmin || featureFlags.enableAssessmentSuite;
 
   // Compute real stats from Firestore adminUsers & adminLogs (Admin-only)
   const todayKey = getTodayDateKey();
@@ -144,43 +148,71 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
   const teacherRemaining = Math.max(0, teacherLimit - teacherUsed);
   const isVipUnlimited = teacherLimit >= 900;
 
+  const closeOnMobile = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      onToggleOpen();
+    }
+  };
+
+  const handleSelectTab = (tabId: string) => {
+    setActiveTab(tabId);
+    closeOnMobile();
+  };
+
+  const handleRunAction = (fn: () => void) => {
+    fn();
+    closeOnMobile();
+  };
+
   return (
-    <aside
-      className={`${
-        isPinned ? 'relative shrink-0' : 'fixed left-0 top-[56px] bottom-0 z-40 shadow-2xl'
-      } w-[264px] bg-white border-r border-slate-200 flex flex-col no-print overflow-y-auto`}
-    >
-      {/* Top Sidebar Title + Pin/Collapse */}
-      <div className="px-3.5 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-xs font-extrabold text-slate-900 truncate">Danh Mục Phân Hệ</p>
-          <p className="text-[11px] text-slate-500">
-            Bước {currentStep.step} · {currentStep.short}
-          </p>
+    <>
+      {/* Mobile / Tablet Backdrop Overlay */}
+      <div
+        onClick={onToggleOpen}
+        aria-hidden="true"
+        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 lg:hidden no-print"
+      />
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-[84vw] max-w-[300px] shadow-2xl pb-safe ${
+          isPinned
+            ? 'lg:relative lg:inset-auto lg:z-auto lg:w-[264px] lg:shrink-0 lg:shadow-none lg:pb-0'
+            : 'lg:fixed lg:left-0 lg:top-[56px] lg:bottom-0 lg:z-40 lg:w-[264px] lg:shadow-2xl lg:pb-0'
+        } bg-white border-r border-slate-200 flex flex-col no-print overflow-y-auto`}
+      >
+        {/* Top Sidebar Title + Pin/Collapse */}
+        <div className="px-3.5 py-3 border-b border-slate-100 flex items-center justify-between gap-2 sticky top-0 bg-white z-10">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-slate-900 truncate">Danh Mục Phân Hệ</p>
+            <p className="text-[11px] text-slate-500">
+              Bước {currentStep.step} · {currentStep.short}
+            </p>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onTogglePin}
+              title={isPinned ? 'Bỏ ghim thanh bên' : 'Ghim thanh bên'}
+              className={`hidden lg:inline-flex p-1.5 rounded-lg border text-xs transition cursor-pointer ${
+                isPinned
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
+              }`}
+            >
+              {isPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleOpen}
+              title="Đóng menu"
+              aria-label="Đóng danh mục phân hệ"
+              className="min-w-[38px] min-h-[38px] lg:min-w-0 lg:min-h-0 p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 flex items-center justify-center transition cursor-pointer"
+            >
+              <X className="w-4 h-4 lg:hidden" />
+              <ChevronLeft className="w-3.5 h-3.5 hidden lg:block" />
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={onTogglePin}
-            title={isPinned ? 'Bỏ ghim thanh bên' : 'Ghim thanh bên'}
-            className={`p-1.5 rounded-lg border text-xs transition cursor-pointer ${
-              isPinned
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
-            }`}
-          >
-            {isPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={onToggleOpen}
-            title="Thu gọn menu"
-            className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 transition cursor-pointer"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
 
       {/* Content */}
       <div className="p-3 space-y-2.5 flex-1">
@@ -257,8 +289,8 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
         <div className="space-y-1.5">
           <button
             type="button"
-            onClick={() => setActiveTab('tab-export')}
-            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
+            onClick={() => handleSelectTab('tab-export')}
+            className="w-full min-h-[42px] lg:min-h-0 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
           >
             <span className="flex items-center gap-2">
               <FolderOpen className="w-4 h-4 text-emerald-600" />
@@ -272,8 +304,8 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
           {canUseDrive && (
             <button
               type="button"
-              onClick={onOpenBackupDrive}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
+              onClick={() => handleRunAction(onOpenBackupDrive)}
+              className="w-full min-h-[42px] lg:min-h-0 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <HardDrive className="w-4 h-4 text-blue-600" />
@@ -286,8 +318,8 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
           {canUseMediaStudio && (
             <button
               type="button"
-              onClick={() => onOpenMediaStudio('image')}
-              className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 text-xs font-bold text-indigo-900 flex items-center justify-between transition cursor-pointer"
+              onClick={() => handleRunAction(() => onOpenMediaStudio('image'))}
+              className="w-full min-h-[42px] lg:min-h-0 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100/70 text-xs font-bold text-indigo-900 flex items-center justify-between transition cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-indigo-600" />
@@ -302,8 +334,8 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
           {canUseResources && (
             <button
               type="button"
-              onClick={onOpenResources}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
+              onClick={() => handleRunAction(onOpenResources)}
+              className="w-full min-h-[42px] lg:min-h-0 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center justify-between transition cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <Images className="w-4 h-4 text-cyan-600" />
@@ -317,8 +349,8 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
           {isAdmin && (
             <button
               type="button"
-              onClick={onOpenMediaComms}
-              className="w-full px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-between shadow-xs transition cursor-pointer"
+              onClick={() => handleRunAction(onOpenMediaComms)}
+              className="w-full min-h-[42px] lg:min-h-0 px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-between shadow-xs transition cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <Megaphone className="w-4 h-4 text-amber-400" />
@@ -331,87 +363,97 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
           )}
         </div>
 
-        {/* Công Cụ Lên Lớp Trực Tiếp (Dành cho GV đứng lớp) */}
-        <div className="pt-2 border-t border-slate-100 space-y-1.5">
-          <p className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-600">
-            Công Cụ Lên Lớp Trực Tiếp
-          </p>
-          <button
-            type="button"
-            onClick={() => setActiveTab('tab-presentation')}
-            className={`w-full px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between transition cursor-pointer ${
-              activeTab === 'tab-presentation'
-                ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
-                : 'bg-teal-50/70 hover:bg-teal-100/70 text-teal-900 border-teal-200'
-            }`}
-          >
-            <span className="flex items-center gap-2 truncate">
-              <Presentation className={`w-4 h-4 shrink-0 ${activeTab === 'tab-presentation' ? 'text-white' : 'text-teal-600'}`} />
-              <span className="truncate">Trình Chiếu 10 Slide</span>
-            </span>
-            <span
-              className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded shrink-0 ${
-                activeTab === 'tab-presentation' ? 'bg-white/20 text-white' : 'bg-teal-600 text-white'
-              }`}
-            >
-              Rô-bốt
-            </span>
-          </button>
+        {/* Công Cụ Lên Lớp Trực Tiếp (chỉ hiện các công cụ được Admin mở) */}
+        {(canUsePresentation || canUseStudentPicker || canUseAssessment) && (
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <p className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-teal-600">
+              Công Cụ Lên Lớp Trực Tiếp
+            </p>
+            {canUsePresentation && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('tab-presentation')}
+                className={`w-full min-h-[42px] lg:min-h-0 px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between transition cursor-pointer ${
+                  activeTab === 'tab-presentation'
+                    ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
+                    : 'bg-teal-50/70 hover:bg-teal-100/70 text-teal-900 border-teal-200'
+                }`}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <Presentation className={`w-4 h-4 shrink-0 ${activeTab === 'tab-presentation' ? 'text-white' : 'text-teal-600'}`} />
+                  <span className="truncate">Trình Chiếu 10 Slide</span>
+                </span>
+                <span
+                  className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded shrink-0 ${
+                    activeTab === 'tab-presentation' ? 'bg-white/20 text-white' : 'bg-teal-600 text-white'
+                  }`}
+                >
+                  Rô-bốt
+                </span>
+              </button>
+            )}
 
-          <button
-            type="button"
-            onClick={onOpenStudentPicker}
-            className="w-full px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/70 text-xs font-extrabold text-rose-900 flex items-center justify-between transition cursor-pointer"
-          >
-            <span className="flex items-center gap-2 truncate">
-              <Users className="w-4 h-4 text-rose-600 shrink-0" />
-              <span className="truncate">Vòng Quay Gọi Tên HS</span>
-            </span>
-            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-600 text-white shrink-0">
-              Vui
-            </span>
-          </button>
+            {canUseStudentPicker && (
+              <button
+                type="button"
+                onClick={() => handleRunAction(onOpenStudentPicker)}
+                className="w-full min-h-[42px] lg:min-h-0 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100/70 text-xs font-extrabold text-rose-900 flex items-center justify-between transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <Users className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span className="truncate">Vòng Quay Gọi Tên HS</span>
+                </span>
+                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-600 text-white shrink-0">
+                  Vui
+                </span>
+              </button>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('tab-assessment')}
-            className={`w-full px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between transition cursor-pointer ${
-              activeTab === 'tab-assessment'
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                : 'bg-indigo-50/70 hover:bg-indigo-100/70 text-indigo-900 border-indigo-200'
-            }`}
-          >
-            <span className="flex items-center gap-2 truncate">
-              <ClipboardCheck className={`w-4 h-4 shrink-0 ${activeTab === 'tab-assessment' ? 'text-white' : 'text-indigo-600'}`} />
-              <span className="truncate">Đề Thi · Ma Trận · TT27</span>
-            </span>
-            <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'tab-assessment' ? 'text-white' : 'text-indigo-400'}`} />
-          </button>
-        </div>
+            {canUseAssessment && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('tab-assessment')}
+                className={`w-full min-h-[42px] lg:min-h-0 px-3 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-between transition cursor-pointer ${
+                  activeTab === 'tab-assessment'
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                    : 'bg-indigo-50/70 hover:bg-indigo-100/70 text-indigo-900 border-indigo-200'
+                }`}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <ClipboardCheck className={`w-4 h-4 shrink-0 ${activeTab === 'tab-assessment' ? 'text-white' : 'text-indigo-600'}`} />
+                  <span className="truncate">Đề Thi · Ma Trận · TT27</span>
+                </span>
+                <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'tab-assessment' ? 'text-white' : 'text-indigo-400'}`} />
+              </button>
+            )}
+          </div>
+        )}
 
-        {/* 8 Workflow Steps Quick Navigation */}
+        {/* Workflow Steps Quick Navigation */}
         <div className="pt-2 border-t border-slate-100 space-y-1">
           <p className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
             Quy Trình Soạn &amp; Dạy Học
           </p>
           {[
-            { id: 'tab-scan', label: '1. Quét & Bóc Tách SGK', icon: ScanLine },
-            { id: 'tab-img-library', label: `2. Thư Viện Ảnh (${imageCount})`, icon: Images },
-            { id: 'tab-extract', label: '3. Giáo Án Mẫu & Sửa', icon: FileText },
-            { id: 'tab-library', label: '4. Thư Viện Kịch Bản', icon: Library },
-            { id: 'tab-generator', label: '5. Sinh Giáo Án Tuần Mới', icon: Wand2 },
-            { id: 'tab-export', label: '6. Xem Trước & In', icon: Printer },
-            { id: 'tab-presentation', label: '7. Trình Chiếu 10 Slide', icon: Presentation },
-            { id: 'tab-assessment', label: '8. Đề Thi & Nhận Xét TT27', icon: ClipboardCheck },
-          ].map((step) => {
+            { id: 'tab-scan', label: '1. Quét & Bóc Tách SGK', icon: ScanLine, enabled: true },
+            { id: 'tab-img-library', label: `2. Thư Viện Ảnh (${imageCount})`, icon: Images, enabled: true },
+            { id: 'tab-extract', label: '3. Giáo Án Mẫu & Sửa', icon: FileText, enabled: true },
+            { id: 'tab-library', label: '4. Thư Viện Kịch Bản', icon: Library, enabled: true },
+            { id: 'tab-generator', label: '5. Sinh Giáo Án Tuần Mới', icon: Wand2, enabled: true },
+            { id: 'tab-export', label: '6. Xem Trước & In', icon: Printer, enabled: true },
+            { id: 'tab-presentation', label: '7. Trình Chiếu 10 Slide', icon: Presentation, enabled: canUsePresentation },
+            { id: 'tab-assessment', label: '8. Đề Thi & Nhận Xét TT27', icon: ClipboardCheck, enabled: canUseAssessment },
+          ]
+            .filter((step) => step.enabled)
+            .map((step) => {
             const Icon = step.icon;
             const active = activeTab === step.id;
             return (
               <button
                 key={step.id}
                 type="button"
-                onClick={() => setActiveTab(step.id)}
-                className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
+                onClick={() => handleSelectTab(step.id)}
+                className={`w-full min-h-[40px] lg:min-h-0 px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
                   active
                     ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold'
                     : 'text-slate-600 hover:bg-slate-100'
@@ -551,8 +593,8 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
             {/* Bottom Teal CTA Button */}
             <button
               type="button"
-              onClick={onOpenAdmin}
-              className="w-full py-2 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-between shadow-xs transition cursor-pointer"
+              onClick={() => handleRunAction(onOpenAdmin)}
+              className="w-full min-h-[42px] lg:min-h-0 py-2 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-[11px] font-extrabold flex items-center justify-between shadow-xs transition cursor-pointer"
             >
               <span className="flex items-center gap-1.5 truncate">
                 <Shield className="w-3.5 h-3.5 shrink-0" />
@@ -563,6 +605,7 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
           </div>
         )}
       </div>
-    </aside>
+      </aside>
+    </>
   );
 };

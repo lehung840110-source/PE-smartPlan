@@ -378,29 +378,29 @@ export const StudentPickerModal: React.FC<StudentPickerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/75 backdrop-blur-xs z-[60] flex items-center justify-center p-3 sm:p-5 no-print">
-      <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[94vh]">
+    <div className="fixed inset-0 bg-slate-900/75 backdrop-blur-xs z-[60] flex items-center justify-center p-2 sm:p-5 no-print">
+      <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[94dvh]">
         {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-indigo-700 via-violet-700 to-teal-700 text-white flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-white/15 rounded-xl">
+        <div className="px-3.5 py-3 sm:px-5 sm:py-4 bg-gradient-to-r from-indigo-700 via-violet-700 to-teal-700 text-white flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="p-2 bg-white/15 rounded-xl shrink-0">
               <Users className="w-5 h-5 text-amber-300" />
             </div>
-            <div>
-              <h2 className="font-extrabold text-base sm:text-lg">
-                Trò Chơi Ngẫu Nhiên Gọi Tên Học Sinh Trả Lời Bài
+            <div className="min-w-0">
+              <h2 className="font-extrabold text-sm sm:text-lg truncate">
+                Trò Chơi Ngẫu Nhiên Gọi Tên Học Sinh
               </h2>
-              <p className="text-xs text-indigo-100">
-                {activeClass} · Còn {availableStudents.length}/{allStudents.length} bạn chưa gọi · Có âm thanh & Rô-bốt MiMi đọc tên
+              <p className="text-[11px] sm:text-xs text-indigo-100 truncate">
+                {activeClass} · Còn {availableStudents.length}/{allStudents.length} bạn chưa gọi
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setSoundEnabled((s) => !s)}
-              className="p-2 rounded-xl bg-white/15 hover:bg-white/25 transition cursor-pointer"
+              className="min-w-[38px] min-h-[38px] p-2 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center transition cursor-pointer"
               title={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
             >
               {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
@@ -408,7 +408,7 @@ export const StudentPickerModal: React.FC<StudentPickerModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-white/15 hover:bg-white/25 transition cursor-pointer"
+              className="min-w-[38px] min-h-[38px] p-2 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center transition cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -416,7 +416,7 @@ export const StudentPickerModal: React.FC<StudentPickerModalProps> = ({
         </div>
 
         {/* Control Toolbar */}
-        <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={activeClass}
@@ -568,7 +568,7 @@ export const StudentPickerModal: React.FC<StudentPickerModalProps> = ({
                         width={350}
                         height={350}
                         onClick={handleSpinWheel}
-                        className="max-w-full cursor-pointer rounded-full shadow-lg"
+                        className="w-[260px] h-[260px] sm:w-[350px] sm:h-[350px] max-w-full cursor-pointer rounded-full shadow-lg"
                       />
                     </div>
 

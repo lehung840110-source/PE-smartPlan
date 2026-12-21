@@ -31,6 +31,7 @@ interface TabScanProps {
   onAnalyzeVision: (item: SgkImageItem) => void;
   onOpenSmartClean: (item: SgkImageItem) => void;
   existingImages?: SgkImageItem[];
+  canUseAiVision?: boolean;
 }
 
 export const TabScan: React.FC<TabScanProps> = ({
@@ -40,6 +41,7 @@ export const TabScan: React.FC<TabScanProps> = ({
   onAnalyzeVision,
   onOpenSmartClean,
   existingImages = [],
+  canUseAiVision = false,
 }) => {
   const subjectCfg = SUBJECTS_MAP[activeSubject];
   const subjectTree = MULTI_SUBJECT_CURRICULUM_TREE.filter((l) => l.subject === activeSubject);
@@ -160,8 +162,9 @@ export const TabScan: React.FC<TabScanProps> = ({
     }
   };
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!pageContainerRef.current) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     const rect = pageContainerRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -170,7 +173,7 @@ export const TabScan: React.FC<TabScanProps> = ({
     setSelectionRect({ x, y, w: 0, h: 0 });
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isSelecting || !startPos || !pageContainerRef.current) return;
     const rect = pageContainerRef.current.getBoundingClientRect();
     const currentX = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
@@ -184,7 +187,7 @@ export const TabScan: React.FC<TabScanProps> = ({
     setSelectionRect({ x, y, w, h });
   };
 
-  const handleMouseUp = () => {
+  const handlePointerUp = () => {
     if (!isSelecting) return;
     setIsSelecting(false);
 
@@ -506,16 +509,17 @@ export const TabScan: React.FC<TabScanProps> = ({
             </div>
           </div>
 
-          <div className="relative bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center p-3 min-h-[540px]">
+          <div className="relative bg-slate-950 rounded-xl overflow-auto flex items-center justify-center p-2.5 sm:p-3 min-h-[340px] sm:min-h-[540px]">
             <div
               ref={pageContainerRef}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUp}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
               style={{ transform: `scale(${zoomLevel / 100})`, transformOrigin: 'top center' }}
-              className="relative bg-white shadow-2xl rounded-sm cursor-crosshair select-none transition-transform duration-100 max-w-full"
+              className="relative bg-white shadow-2xl rounded-sm cursor-crosshair select-none touch-none transition-transform duration-100 w-full max-w-[460px]"
             >
-              <div className="w-[460px] max-w-full p-5 text-slate-900 bg-[#fdfdfc] border border-slate-200">
+              <div className="w-full p-3.5 sm:p-5 text-slate-900 bg-[#fdfdfc] border border-slate-200">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-2 mb-3">
                   <span className={`text-[11px] font-extrabold uppercase ${subjectCfg.accentText}`}>
                     SGK {subjectCfg.name} · Lớp {selectedGrade}
@@ -690,25 +694,27 @@ export const TabScan: React.FC<TabScanProps> = ({
                 <Check className="w-4 h-4" /> Lưu Vào Thư Viện Ảnh
               </button>
 
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  onClick={() => {
-                    const tempItem: SgkImageItem = {
-                      id: `temp_${Date.now()}`,
-                      subject: activeSubject,
-                      title: itemTitle,
-                      grade: String(selectedGrade),
-                      page: currentPage,
-                      category,
-                      imgUrl: cropPreviewUrl || resolvedPageImage,
-                      caption
-                    };
-                    onAnalyzeVision(tempItem);
-                  }}
-                  className="py-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1"
-                >
-                  <Sparkles className="w-3 h-3" /> AI Vision
-                </button>
+              <div className={`grid ${canUseAiVision ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
+                {canUseAiVision && (
+                  <button
+                    onClick={() => {
+                      const tempItem: SgkImageItem = {
+                        id: `temp_${Date.now()}`,
+                        subject: activeSubject,
+                        title: itemTitle,
+                        grade: String(selectedGrade),
+                        page: currentPage,
+                        category,
+                        imgUrl: cropPreviewUrl || resolvedPageImage,
+                        caption
+                      };
+                      onAnalyzeVision(tempItem);
+                    }}
+                    className="py-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1"
+                  >
+                    <Sparkles className="w-3 h-3" /> AI Vision
+                  </button>
+                )}
 
                 <button
                   onClick={() => {

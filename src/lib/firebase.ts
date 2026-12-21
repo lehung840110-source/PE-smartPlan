@@ -151,28 +151,51 @@ export const DEFAULT_UI_VISIBILITY: UiVisibilityConfig = {
 };
 
 export interface FeatureFlagsConfig {
-  enableAiMediaStudio: boolean;
-  enableDriveSync: boolean;
+  configVersion?: number;
+  // Tính năng cơ bản (mặc định MỞ - 0 chi phí API)
   enableWordPdfExport: boolean;
-  enableLessonImport: boolean;
-  enableLearningResources: boolean;
   enableColumnCustomizer: boolean;
+  enableLearningResources: boolean;
+  enableStudentPicker: boolean;
   enforceWeeklyQuota: boolean;
+  // Phân hệ mở rộng & đồng bộ (mặc định KHÓA - Admin mở khi cần)
+  enablePresentationStudio: boolean;
+  enableAssessmentSuite: boolean;
+  enableDriveSync: boolean;
+  enableLessonImport: boolean;
+  // Công cụ AI tốn tài nguyên API (mặc định KHÓA tuyệt đối để chống thất thoát)
+  enableAiMediaStudio: boolean;
+  enableAiLessonGenerator: boolean;
+  enableAiVisionScan: boolean;
+  enableAiSlideGenerator: boolean;
+  enableAiExamGenerator: boolean;
   defaultWeeklyLimit: number;
   maintenanceNotice: string;
 }
 
-export const DEFAULT_FEATURE_FLAGS: FeatureFlagsConfig = {
-  enableAiMediaStudio: true,
-  enableDriveSync: true,
+export const BASIC_ONLY_FEATURE_FLAGS: FeatureFlagsConfig = {
+  configVersion: 2,
+  // Chỉ mở các tính năng cơ bản (không tốn tài nguyên AI / Cloud nặng)
   enableWordPdfExport: true,
-  enableLessonImport: true,
-  enableLearningResources: true,
   enableColumnCustomizer: true,
+  enableLearningResources: true,
+  enableStudentPicker: true,
   enforceWeeklyQuota: true,
+  // Khóa mặc định các phân hệ nâng cao & toàn bộ công cụ tạo AI
+  enablePresentationStudio: false,
+  enableAssessmentSuite: false,
+  enableDriveSync: false,
+  enableLessonImport: false,
+  enableAiMediaStudio: false,
+  enableAiLessonGenerator: false,
+  enableAiVisionScan: false,
+  enableAiSlideGenerator: false,
+  enableAiExamGenerator: false,
   defaultWeeklyLimit: 4,
   maintenanceNotice: '',
 };
+
+export const DEFAULT_FEATURE_FLAGS: FeatureFlagsConfig = { ...BASIC_ONLY_FEATURE_FLAGS };
 
 export interface UserProfileRecord {
   uid: string;
@@ -722,9 +745,19 @@ export async function loadFeatureFlags(): Promise<FeatureFlagsConfig> {
   try {
     const snap = await getDoc(doc(db, 'appConfig', 'featureFlags'));
     if (!snap.exists()) return DEFAULT_FEATURE_FLAGS;
+    const raw = snap.data() as Partial<FeatureFlagsConfig>;
+    // Upgrade legacy v1 docs (where all AI tools were open by default) to safe basic-only defaults
+    if (Number(raw.configVersion || 0) < 2) {
+      return {
+        ...DEFAULT_FEATURE_FLAGS,
+        defaultWeeklyLimit: Number(raw.defaultWeeklyLimit) || DEFAULT_FEATURE_FLAGS.defaultWeeklyLimit,
+        maintenanceNotice: typeof raw.maintenanceNotice === 'string' ? raw.maintenanceNotice : '',
+      };
+    }
     return {
       ...DEFAULT_FEATURE_FLAGS,
-      ...(snap.data() as Partial<FeatureFlagsConfig>),
+      ...raw,
+      configVersion: 2,
     };
   } catch (error) {
     console.warn('Feature flags load notice:', path, error);
@@ -736,13 +769,21 @@ export async function saveFeatureFlags(flags: FeatureFlagsConfig): Promise<void>
   const path = 'appConfig/featureFlags';
   try {
     await setDoc(doc(db, 'appConfig', 'featureFlags'), {
-      enableAiMediaStudio: Boolean(flags.enableAiMediaStudio),
-      enableDriveSync: Boolean(flags.enableDriveSync),
+      configVersion: 2,
       enableWordPdfExport: Boolean(flags.enableWordPdfExport),
-      enableLessonImport: Boolean(flags.enableLessonImport),
-      enableLearningResources: Boolean(flags.enableLearningResources),
       enableColumnCustomizer: Boolean(flags.enableColumnCustomizer),
+      enableLearningResources: Boolean(flags.enableLearningResources),
+      enableStudentPicker: Boolean(flags.enableStudentPicker),
       enforceWeeklyQuota: Boolean(flags.enforceWeeklyQuota),
+      enablePresentationStudio: Boolean(flags.enablePresentationStudio),
+      enableAssessmentSuite: Boolean(flags.enableAssessmentSuite),
+      enableDriveSync: Boolean(flags.enableDriveSync),
+      enableLessonImport: Boolean(flags.enableLessonImport),
+      enableAiMediaStudio: Boolean(flags.enableAiMediaStudio),
+      enableAiLessonGenerator: Boolean(flags.enableAiLessonGenerator),
+      enableAiVisionScan: Boolean(flags.enableAiVisionScan),
+      enableAiSlideGenerator: Boolean(flags.enableAiSlideGenerator),
+      enableAiExamGenerator: Boolean(flags.enableAiExamGenerator),
       defaultWeeklyLimit: Math.min(999, Math.max(1, Number(flags.defaultWeeklyLimit) || 4)),
       maintenanceNotice: (flags.maintenanceNotice || '').slice(0, 300),
       updatedAt: serverTimestamp(),

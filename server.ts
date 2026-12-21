@@ -18,6 +18,7 @@ app.use(express.json({ limit: '25mb' }));
 const apiKey = process.env.GEMINI_API_KEY;
 let aiClient: GoogleGenAI | null = null;
 let mediaBetaAi: GoogleGenAI | null = null;
+let audioAi: GoogleGenAI | null = null;
 if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
   aiClient = new GoogleGenAI({
     apiKey,
@@ -28,6 +29,14 @@ if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
     apiVersion: 'v1beta',
     httpOptions: {
       timeout: 300_000,
+      headers: { 'User-Agent': 'aistudio-build' },
+    },
+  });
+  // Audio transcription and TTS require v1beta
+  audioAi = new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
       headers: { 'User-Agent': 'aistudio-build' },
     },
   });
@@ -2186,6 +2195,105 @@ Yêu cầu: Đúng ${mcqCount} câu trắc nghiệm (options có đúng 4 phần
   } catch (err: any) {
     console.warn('Generate assessment notice, falling back to curated bank:', err?.message);
     return res.json({ success: false, source: 'curated_bank' });
+  }
+});
+
+// In-memory LRU cache for Robot MiMi child voice WAV audio (avoids redundant TTS calls)
+const robotTtsCache = new Map<string, { audioBase64: string; mimeType: string }>();
+const MAX_TTS_CACHE = 60;
+
+// API: Giọng đọc thiếu nhi Việt Nam rõ nét cho Rô-bốt MiMi bằng Gemini 3.8 TTS
+app.post('/api/ai/robot-tts', async (req: Request, res: Response) => {
+  const rawText = typeof req.body?.text === 'string' ? req.body.text : '';
+  const mood = typeof req.body?.mood === 'string' ? req.body.mood : 'happy';
+  const cleanText = rawText
+    .replace(/[*#•▪]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 650);
+
+  if (!cleanText) {
+    return res.status(400).json({ success: false, error: 'Thiếu nội dung lời thoại cần đọc.' });
+  }
+
+  const cacheKey = `${mood}::${cleanText}`;
+  const cached = robotTtsCache.get(cacheKey);
+  if (cached) {
+    return res.json({
+      success: true,
+      source: 'cache',
+      audioBase64: cached.audioBase64,
+      mimeType: cached.mimeType,
+    });
+  }
+
+  if (!audioAi) {
+    return res.status(503).json({
+      success: false,
+      error: 'Chưa cấu hình GEMINI_API_KEY cho giọng đọc AI.',
+    });
+  }
+
+  try {
+    const styleByMood =
+      mood === 'celebrating'
+        ? 'Bright, cheerful 9-year-old Vietnamese primary school student child voice, joyful and excited congratulatory tone, crystal clear Vietnamese pronunciation with crisp articulation for a classroom'
+        : mood === 'encouraging'
+        ? 'Sweet, gentle 9-year-old Vietnamese primary school student child voice, warm and encouraging friendly tone, crystal clear slow-to-medium Vietnamese pronunciation easy for children to hear'
+        : 'Bright, lively 9-year-old Vietnamese primary school student child voice wearing a red pioneer scarf, friendly polite classroom helper tone, crystal clear Vietnamese pronunciation with natural pacing';
+
+    const interaction = await audioAi.interactions.create({
+      model: 'gemini-3.8-flash-lite-tts',
+      input: [
+        {
+          type: 'text',
+          text: cleanText,
+          annotations: [
+            {
+              type: 'speech_metadata',
+              style: styleByMood,
+            },
+          ],
+        },
+      ],
+      response_format: { type: 'audio' },
+      generation_config: {
+        speech_config: [
+          {
+            language: 'vi-VN',
+            voice: 'Zephyr',
+          },
+        ],
+      },
+      store: false,
+    } as any);
+
+    const audio = (interaction as any)?.output_audio;
+    if (audio?.data) {
+      const mimeType = audio.mime_type || 'audio/wav';
+      if (robotTtsCache.size >= MAX_TTS_CACHE) {
+        const oldestKey = robotTtsCache.keys().next().value;
+        if (oldestKey) robotTtsCache.delete(oldestKey);
+      }
+      robotTtsCache.set(cacheKey, { audioBase64: audio.data, mimeType });
+      return res.json({
+        success: true,
+        source: 'gemini-3.8-flash-lite-tts',
+        audioBase64: audio.data,
+        mimeType,
+      });
+    }
+
+    return res.status(502).json({
+      success: false,
+      error: 'Không nhận được dữ liệu âm thanh từ dịch vụ TTS.',
+    });
+  } catch (err: any) {
+    console.warn('Robot TTS API error:', err?.message || err);
+    return res.status(502).json({
+      success: false,
+      error: err?.message || 'Lỗi tạo giọng đọc thiếu nhi AI.',
+    });
   }
 });
 

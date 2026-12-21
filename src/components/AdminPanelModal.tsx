@@ -10,6 +10,7 @@ import { MasterPlanItem } from '../data/masterTemplateTuan8';
 import { SUBJECTS_LIST } from '../data/multiSubjectData';
 import {
   ActivityLogRecord,
+  BASIC_ONLY_FEATURE_FLAGS,
   FeatureFlagsConfig,
   UserProfileRecord,
   getTodayDateKey,
@@ -490,74 +491,180 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setSelectedUids(allSelected ? [] : unsentIds);
   };
 
-  const FEATURE_TOGGLE_ITEMS: Array<{
-    key: keyof Omit<FeatureFlagsConfig, 'defaultWeeklyLimit' | 'maintenanceNotice'>;
+  type FeatureBoolKey = keyof Omit<
+    FeatureFlagsConfig,
+    'configVersion' | 'defaultWeeklyLimit' | 'maintenanceNotice'
+  >;
+
+  const AI_RESOURCE_TOGGLE_ITEMS: Array<{
+    key: FeatureBoolKey;
     title: string;
     desc: string;
+    costTag: string;
   }> = [
     {
       key: 'enableAiMediaStudio',
-      title: 'Xưởng Sản Xuất Ảnh & Video AI',
-      desc: 'Cho phép giáo viên mở công cụ tạo hình ảnh minh họa SGK và video bài giảng AI.',
+      title: 'Xưởng Tạo Ảnh & Video AI (Imagen / Veo)',
+      desc: 'Tạo hình ảnh minh họa và video bài giảng AI. Khuyến nghị KHÓA mặc định để tránh tốn hạn mức API cao.',
+      costTag: 'Tốn API rất cao',
+    },
+    {
+      key: 'enableAiLessonGenerator',
+      title: 'AI Sinh Giáo Án Tự Động (Bước 5)',
+      desc: 'Gọi Gemini AI để viết lại kế hoạch bài dạy. Khi khóa, giáo viên vẫn dùng bộ giáo án chuẩn có sẵn bình thường.',
+      costTag: 'Tốn API AI',
+    },
+    {
+      key: 'enableAiVisionScan',
+      title: 'Gemini Vision AI Phân Tích Ảnh SGK (Bước 1 & 2)',
+      desc: 'Gọi Gemini Vision đọc tranh SGK. Khi khóa, giáo viên vẫn quét/cắt và chèn ảnh SGK thủ công bình thường.',
+      costTag: 'Tốn API AI',
+    },
+    {
+      key: 'enableAiSlideGenerator',
+      title: 'AI Thiết Kế 10 Slide Tương Tác (Bước 7)',
+      desc: 'Gọi Gemini AI sinh 10 slide mới. Khi khóa (nhưng mở Bước 7), giáo viên vẫn dùng nút Đồng bộ 10 slide mẫu miễn phí.',
+      costTag: 'Tốn API AI',
+    },
+    {
+      key: 'enableAiExamGenerator',
+      title: 'AI Tạo Đề Thi & Đáp Án (Bước 8)',
+      desc: 'Gọi Gemini AI ra đề kiểm tra. Khi khóa (nhưng mở Bước 8), giáo viên vẫn dùng ngân hàng đề mẫu & nhận xét TT27 miễn phí.',
+      costTag: 'Tốn API AI',
     },
     {
       key: 'enableDriveSync',
-      title: 'Sao Lưu & Đồng Bộ Google Drive',
-      desc: 'Cho phép giáo viên sao lưu dữ liệu và đồng bộ giáo án trực tiếp lên Google Drive.',
-    },
-    {
-      key: 'enableLearningResources',
-      title: 'Kho Học Liệu Số 5 Bộ Môn',
-      desc: 'Hiển thị nút Kho Học Liệu trong thanh công cụ và menu bên trái cho giáo viên.',
-    },
-    {
-      key: 'enableLessonImport',
-      title: 'Nạp File Giáo Án (.docx / .pdf)',
-      desc: 'Cho phép giáo viên nhập file giáo án có sẵn từ máy tính vào trình soạn thảo.',
-    },
-    {
-      key: 'enableWordPdfExport',
-      title: 'Xuất Word (.doc) & In / Lưu PDF',
-      desc: 'Cho phép giáo viên tải xuống giáo án định dạng Word và in PDF ở Bước 6.',
-    },
-    {
-      key: 'enableColumnCustomizer',
-      title: 'Tùy Chọn Linh Hoạt Cột Giáo Án (2 / 3 / 4 cột)',
-      desc: 'Cho phép giáo viên tự bật/tắt cột Nội dung, Thời lượng, Sơ đồ ngoài mẫu 2 cột chuẩn CV 2345.',
-    },
-    {
-      key: 'enforceWeeklyQuota',
-      title: 'Kiểm Soát Hạn Mức Tuần Sử Dụng (Chuẩn PE SmartPlan)',
-      desc: 'Áp dụng giới hạn số tuần sử dụng đối với tài khoản thường chưa được Admin mở VIP hoặc cấp thêm.',
+      title: 'Sao Lưu & Đồng Bộ Google Drive / Cloud',
+      desc: 'Cho phép giáo viên đồng bộ dữ liệu lên Drive. Khi khóa, dữ liệu vẫn tự lưu an toàn ngay trên trình duyệt máy.',
+      costTag: 'Tài nguyên Cloud',
     },
   ];
 
+  const BASIC_AND_MODULE_TOGGLE_ITEMS: Array<{
+    key: FeatureBoolKey;
+    title: string;
+    desc: string;
+    tierTag: string;
+  }> = [
+    {
+      key: 'enableWordPdfExport',
+      title: 'Xuất Word (.doc) & In / Lưu PDF (Cơ bản)',
+      desc: 'Cho phép giáo viên tải file Word và in PDF từng khối lớp (chạy cục bộ, 0 chi phí máy chủ).',
+      tierTag: 'Cơ bản · 0đ API',
+    },
+    {
+      key: 'enableColumnCustomizer',
+      title: 'Tùy Chọn Cột Giáo Án 2 / 3 / 4 Cột (Cơ bản)',
+      desc: 'Cho phép bật/tắt linh hoạt cột Nội dung, Thời lượng, Sơ đồ ngoài mẫu 2 cột CV 2345.',
+      tierTag: 'Cơ bản · 0đ API',
+    },
+    {
+      key: 'enableLearningResources',
+      title: 'Kho Học Liệu Số 5 Bộ Môn (Cơ bản)',
+      desc: 'Hiển thị thư viện hình ảnh và học liệu có sẵn theo 5 bộ môn (không gọi AI).',
+      tierTag: 'Cơ bản · 0đ API',
+    },
+    {
+      key: 'enableStudentPicker',
+      title: 'Vòng Quay Ngẫu Nhiên Gọi Tên Học Sinh (Cơ bản)',
+      desc: 'Trò chơi gọi tên học sinh trả lời bài vui nhộn trên lớp (chạy 100% trình duyệt, 0 chi phí API).',
+      tierTag: 'Cơ bản · 0đ API',
+    },
+    {
+      key: 'enablePresentationStudio',
+      title: 'Phân Hệ 7: Trình Chiếu 10 Slide + Rô-bốt MiMi',
+      desc: 'Bật/tắt toàn bộ mục Trình Chiếu 10 Slide trên thanh menu cho giáo viên thường.',
+      tierTag: 'Phân hệ mở rộng',
+    },
+    {
+      key: 'enableAssessmentSuite',
+      title: 'Phân Hệ 8: Đề Thi · Ma Trận · Nhận Xét TT27',
+      desc: 'Bật/tắt toàn bộ mục Ma trận đề, Đề kiểm tra và Ngân hàng nhận xét Thông tư 27.',
+      tierTag: 'Phân hệ mở rộng',
+    },
+    {
+      key: 'enableLessonImport',
+      title: 'Nạp File Giáo Án Có Sẵn (.docx / .pdf)',
+      desc: 'Cho phép giáo viên tải file Word/PDF từ máy tính vào trình soạn thảo.',
+      tierTag: 'Phân hệ mở rộng',
+    },
+    {
+      key: 'enforceWeeklyQuota',
+      title: 'Kiểm Soát Hạn Mức Tuần Sử Dụng',
+      desc: 'Giới hạn số tuần lưu/xuất đối với tài khoản thường chưa được Admin mở VIP.',
+      tierTag: 'Bảo vệ tài nguyên',
+    },
+  ];
+
+  const applyBasicOnlyPreset = () => {
+    setDraftFlags((prev) => ({
+      ...BASIC_ONLY_FEATURE_FLAGS,
+      defaultWeeklyLimit: prev.defaultWeeklyLimit,
+      maintenanceNotice: prev.maintenanceNotice,
+    }));
+    showToast('Đã chọn cấu hình "Chỉ Mở Tính Năng Cơ Bản" — bấm Lưu để áp dụng ngay cho người dùng!');
+  };
+
+  const applyLockAllAiPreset = () => {
+    setDraftFlags((prev) => ({
+      ...prev,
+      enableAiMediaStudio: false,
+      enableAiLessonGenerator: false,
+      enableAiVisionScan: false,
+      enableAiSlideGenerator: false,
+      enableAiExamGenerator: false,
+    }));
+    showToast('Đã khóa toàn bộ 5 tính năng gọi AI — bấm Lưu để áp dụng ngay!');
+  };
+
+  const applyUnlockAllPreset = () => {
+    setDraftFlags((prev) => ({
+      ...prev,
+      configVersion: 2,
+      enableWordPdfExport: true,
+      enableColumnCustomizer: true,
+      enableLearningResources: true,
+      enableStudentPicker: true,
+      enforceWeeklyQuota: true,
+      enablePresentationStudio: true,
+      enableAssessmentSuite: true,
+      enableDriveSync: true,
+      enableLessonImport: true,
+      enableAiMediaStudio: true,
+      enableAiLessonGenerator: true,
+      enableAiVisionScan: true,
+      enableAiSlideGenerator: true,
+      enableAiExamGenerator: true,
+    }));
+    showToast('Đã chọn mở toàn bộ tính năng — bấm Lưu để áp dụng!');
+  };
+
   return (
-    <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 flex items-center justify-center p-2 sm:p-4 no-print">
-      <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[95vh]">
+    <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 flex items-center justify-center p-1.5 sm:p-4 no-print">
+      <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[96dvh]">
         {/* EXACT PE SmartPlan 2.0 Emerald Header + Accessible Zoom Switcher */}
-        <div className="px-5 py-4 bg-gradient-to-r from-teal-700 via-emerald-700 to-teal-800 text-white flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-white/15 rounded-xl">
-              <Shield className="w-6 h-6 text-white" />
+        <div className="px-3.5 py-3 sm:px-5 sm:py-4 bg-gradient-to-r from-teal-700 via-emerald-700 to-teal-800 text-white flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="p-2 sm:p-2.5 bg-white/15 rounded-xl shrink-0">
+              <Shield className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
             </div>
-            <div>
-              <h2 className="font-extrabold text-lg sm:text-xl tracking-tight">
-                Quản Trị Hệ Thống · Tài Khoản, Tính Năng, Thư Cảm Ơn & Hạn Mức (Cloud)
+            <div className="min-w-0">
+              <h2 className="font-extrabold text-sm sm:text-xl tracking-tight leading-snug">
+                Quản Trị Hệ Thống · Tài Khoản, Tính Năng &amp; Hạn Mức
               </h2>
-              <p className="text-xs sm:text-sm text-emerald-100 tabular-nums">
-                {stats.totalLogins} lượt ĐN · {stats.mobileCount} Điện thoại/MTB · {stats.desktopCount} Máy tính · Admin: {user?.email}
+              <p className="text-[11px] sm:text-sm text-emerald-100 tabular-nums truncate">
+                {stats.totalLogins} lượt ĐN · {stats.mobileCount} ĐT/MTB · {stats.desktopCount} Máy tính
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {/* Eye-friendly Zoom Switcher for nearsighted eyes */}
-            <div className="flex items-center gap-1 bg-emerald-950/45 p-1 rounded-xl border border-emerald-500/60">
+            <div className="flex items-center gap-1 bg-emerald-950/45 p-1 rounded-xl border border-emerald-500/60 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setAndSaveZoom('normal')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                   zoomLevel === 'normal' ? 'bg-white text-emerald-900' : 'text-emerald-100 hover:bg-white/10'
                 }`}
               >
@@ -566,20 +673,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <button
                 type="button"
                 onClick={() => setAndSaveZoom('large')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer ${
                   zoomLevel === 'large' ? 'bg-white text-emerald-900' : 'text-emerald-100 hover:bg-white/10'
                 }`}
               >
-                115% (To rõ)
+                115%
               </button>
               <button
                 type="button"
                 onClick={() => setAndSaveZoom('xlarge')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                   zoomLevel === 'xlarge' ? 'bg-white text-emerald-900' : 'text-emerald-100 hover:bg-white/10'
                 }`}
               >
-                <ZoomIn className="w-3.5 h-3.5" /> 130% (Rất to)
+                <ZoomIn className="w-3.5 h-3.5" /> 130%
               </button>
             </div>
 
@@ -1301,51 +1408,158 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
           {activeSection === 'feature_flags' && (
             <form onSubmit={handleSaveFlagsSubmit} className="space-y-5">
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                   <div>
                     <h3 className="font-extrabold text-slate-900 flex items-center gap-2">
                       <SlidersHorizontal className="w-5 h-5 text-emerald-700" />
-                      Bật / Tắt Các Tính Năng Dành Cho Tài Khoản Người Dùng (Giáo Viên)
+                      Khóa / Mở Tính Năng Cho Giáo Viên (Chống Thất Thoát Tài Nguyên)
                     </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Cấu hình lưu trên Cloud Firestore và áp dụng ngay cho tất cả giáo viên. Tài khoản Admin luôn giữ toàn quyền tất cả tính năng.
+                    <p className="text-xs text-slate-600 mt-1">
+                      Mặc định hệ thống <strong>chỉ mở các tính năng cơ bản (0 chi phí API)</strong> và khóa các công cụ AI / phân hệ nâng cao. Admin luôn giữ toàn quyền tất cả tính năng.
                     </p>
+                  </div>
+
+                  {/* 1-Click Resource Protection Presets */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={applyBasicOnlyPreset}
+                      className="px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <Lock className="w-3.5 h-3.5" /> Chỉ Mở Cơ Bản (Khuyên Dùng)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={applyLockAllAiPreset}
+                      className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <Lock className="w-3.5 h-3.5" /> Khóa Toàn Bộ AI
+                    </button>
+                    <button
+                      type="button"
+                      onClick={applyUnlockAllPreset}
+                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Unlock className="w-3.5 h-3.5" /> Mở Tất Cả
+                    </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {FEATURE_TOGGLE_ITEMS.map((item) => {
-                    const checked = Boolean(draftFlags[item.key]);
-                    return (
-                      <label
-                        key={item.key}
-                        className={`p-4 rounded-2xl border transition flex items-start justify-between gap-4 cursor-pointer ${
-                          checked
-                            ? 'bg-emerald-50/60 border-emerald-300'
-                            : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
-                        }`}
-                      >
-                        <div className="space-y-1">
-                          <p className="font-extrabold text-slate-900">{item.title}</p>
-                          <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
-                        </div>
-                        <div className="shrink-0 pt-0.5">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) =>
-                              setDraftFlags((prev) => ({
-                                ...prev,
-                                [item.key]: e.target.checked,
-                              }))
-                            }
-                            className="w-5 h-5 rounded border-slate-300 text-emerald-600 accent-emerald-600 cursor-pointer"
-                          />
-                        </div>
-                      </label>
-                    );
-                  })}
+                {/* GROUP 1: AI & Resource-Heavy Controls */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-rose-700 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5" />
+                      1. Tính Năng Gọi AI &amp; Tài Nguyên Đám Mây (Khuyến Nghị Khóa Mặc Định)
+                    </h4>
+                    <span className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-lg">
+                      Đang mở: {AI_RESOURCE_TOGGLE_ITEMS.filter((i) => draftFlags[i.key]).length}/{AI_RESOURCE_TOGGLE_ITEMS.length}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {AI_RESOURCE_TOGGLE_ITEMS.map((item) => {
+                      const checked = Boolean(draftFlags[item.key]);
+                      return (
+                        <label
+                          key={item.key}
+                          className={`p-4 rounded-2xl border transition flex items-start justify-between gap-4 cursor-pointer ${
+                            checked
+                              ? 'bg-amber-50/70 border-amber-300'
+                              : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-extrabold text-slate-900">{item.title}</p>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                  checked
+                                    ? 'bg-amber-200 text-amber-900'
+                                    : 'bg-rose-100 text-rose-700'
+                                }`}
+                              >
+                                {checked ? `Đang MỞ · ${item.costTag}` : 'Đang KHÓA (An toàn)'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                          </div>
+                          <div className="shrink-0 pt-0.5">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setDraftFlags((prev) => ({
+                                  ...prev,
+                                  [item.key]: e.target.checked,
+                                }))
+                              }
+                              className="w-5 h-5 rounded border-slate-300 text-amber-600 accent-amber-600 cursor-pointer"
+                            />
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* GROUP 2: Basic & Teaching Modules */}
+                <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                      <Unlock className="w-3.5 h-3.5" />
+                      2. Tính Năng Cơ Bản &amp; Phân Hệ Giảng Dạy
+                    </h4>
+                    <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-lg">
+                      Đang mở: {BASIC_AND_MODULE_TOGGLE_ITEMS.filter((i) => draftFlags[i.key]).length}/{BASIC_AND_MODULE_TOGGLE_ITEMS.length}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {BASIC_AND_MODULE_TOGGLE_ITEMS.map((item) => {
+                      const checked = Boolean(draftFlags[item.key]);
+                      return (
+                        <label
+                          key={item.key}
+                          className={`p-4 rounded-2xl border transition flex items-start justify-between gap-4 cursor-pointer ${
+                            checked
+                              ? 'bg-emerald-50/60 border-emerald-300'
+                              : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-extrabold text-slate-900">{item.title}</p>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                  checked
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {checked ? `Đang MỞ · ${item.tierTag}` : 'Đang KHÓA'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                          </div>
+                          <div className="shrink-0 pt-0.5">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setDraftFlags((prev) => ({
+                                  ...prev,
+                                  [item.key]: e.target.checked,
+                                }))
+                              }
+                              className="w-5 h-5 rounded border-slate-300 text-emerald-600 accent-emerald-600 cursor-pointer"
+                            />
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100">

@@ -33,6 +33,7 @@ interface TabAssessmentSuiteProps {
   topic: string;
   title: string;
   schoolSettings: SchoolSettings;
+  canUseAiExam?: boolean;
   showToast: (msg: string) => void;
 }
 
@@ -1004,6 +1005,7 @@ export const TabAssessmentSuite: React.FC<TabAssessmentSuiteProps> = ({
   title,
   schoolSettings,
   showToast,
+  canUseAiExam = false,
 }) => {
   const cfg = SUBJECTS_MAP[activeSubject];
   const [subTab, setSubTab] = useState<AssessmentSubTab>('matrix');
@@ -1156,6 +1158,11 @@ export const TabAssessmentSuite: React.FC<TabAssessmentSuiteProps> = ({
   };
 
   const handleGenerateExamWithAi = async () => {
+    if (!canUseAiExam) {
+      setPaper(buildCuratedExam(activeSubject, grade, examKind, examSemester, examFocus || topic, title));
+      showToast(`Đã tạo đề chuẩn TT27 từ ngân hàng mẫu (AI đang được Quản trị viên tạm khóa để tiết kiệm tài nguyên).`);
+      return;
+    }
     setIsGeneratingAi(true);
     try {
       const matrixSummary = `Tổng ${matrixTotals.totalQuestions} câu (${matrixTotals.totalPoints} điểm): Mức 1 ${matrixTotals.m1Pct}%, Mức 2 ${matrixTotals.m2Pct}%, Mức 3 ${matrixTotals.m3Pct}%. Các mạch: ${matrixRows.map((r) => r.contentArea).join('; ')}`;
@@ -1734,19 +1741,32 @@ export const TabAssessmentSuite: React.FC<TabAssessmentSuiteProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleGenerateExamWithAi()}
-                  disabled={isGeneratingAi}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs disabled:opacity-60 cursor-pointer"
-                >
-                  {isGeneratingAi ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-4 h-4" />
-                  )}
-                  {isGeneratingAi ? 'AI đang soạn đề & đáp án...' : 'Tạo Đề & Đáp Án bằng AI'}
-                </button>
+                {canUseAiExam ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateExamWithAi()}
+                    disabled={isGeneratingAi}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs disabled:opacity-60 cursor-pointer"
+                  >
+                    {isGeneratingAi ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
+                    {isGeneratingAi ? 'AI đang soạn đề & đáp án...' : 'Tạo Đề & Đáp Án bằng AI'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaper(buildCuratedExam(activeSubject, grade, examKind, examSemester, examFocus || topic, title));
+                      showToast(`Đã tạo đề mẫu chuẩn TT27 môn ${cfg.name} Lớp ${grade}!`);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" /> Tạo Đề Chuẩn TT27 (Ngân Hàng Mẫu)
+                  </button>
+                )}
 
                 <button
                   type="button"

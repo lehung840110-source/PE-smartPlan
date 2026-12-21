@@ -401,12 +401,12 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Banner & Control Center */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4 no-print">
+      <div className="bg-white p-3.5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3 sm:gap-4 no-print">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Printer className={`w-5 h-5 ${subjectCfg.accentText}`} />
-              6. Xem Trước & In Kế Hoạch Dạy Học · {subjectCfg.name} · Khối {selectedGradeTab} · Tuần {selectedWeek}
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+              <Printer className={`w-5 h-5 shrink-0 ${subjectCfg.accentText}`} />
+              <span>6. Xem Trước & In · {subjectCfg.name} · Khối {selectedGradeTab} · Tuần {selectedWeek}</span>
             </h2>
             <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 text-xs font-bold rounded-lg flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" /> Đồng bộ SGK: {auditReport.overallSyncRate}%
@@ -417,7 +417,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
             <Calendar className={`w-3.5 h-3.5 ${subjectCfg.accentText}`} />
             <select
@@ -489,9 +489,9 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       )}
 
       {/* Grade Selector Tabs for Strictly Separated Single-Grade Weekly Plans */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5 no-print">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-slate-500 mr-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2.5 no-print">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar touch-scroll-x pb-0.5">
+          <span className="text-xs font-bold text-slate-500 mr-1 whitespace-nowrap hidden sm:inline">
             Tách riêng từng khối ({subjectCfg.name} · Tuần {selectedWeek}):
           </span>
           {subjectCfg.grades.map((g) => {
@@ -503,7 +503,7 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
                   setSelectedGradeTab(g);
                   onChangeGrade?.(g);
                 }}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[38px] sm:min-h-0 px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 ${
                   selectedGradeTab === g
                     ? `${subjectCfg.accentBg} text-white shadow-xs`
                     : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
@@ -521,10 +521,10 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
       </div>
 
       {/* Printable & Exportable Document Wrapper */}
-      <div id="export-print-document-area" className="space-y-6">
+      <div id="export-print-document-area" className="space-y-4 sm:space-y-6">
         {/* PAGE 1: SINGLE-GRADE WEEKLY TIMETABLE SCHEDULE */}
-        <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-5">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-800 border-b border-slate-900 pb-1.5">
+        <div className="bg-white p-3.5 sm:p-6 md:p-8 rounded-2xl border border-slate-200 shadow-sm space-y-4 sm:space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] sm:text-xs font-bold text-slate-800 border-b border-slate-900 pb-1.5">
             <span className="uppercase">{schoolSettings.schoolName.trim() || 'ĐƠN VỊ: ..............................'}</span>
             <span className="uppercase">
               KẾ HOẠCH BÀI DẠY {subjectCfg.fullOfficialName} · KHỐI {selectedGradeTab} · TUẦN {selectedWeek}
@@ -569,8 +569,11 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto border border-slate-900">
-            <table className="w-full text-xs text-left border-collapse">
+          <p className="sm:hidden text-[11px] text-slate-500 font-medium text-right no-print">
+            ← Vuốt ngang bảng để xem đầy đủ các cột →
+          </p>
+          <div className="overflow-x-auto touch-scroll-x border border-slate-900">
+            <table className="w-full min-w-[680px] text-xs text-left border-collapse">
               <thead className="bg-slate-50 text-slate-900 font-bold text-center border-b border-slate-900">
                 <tr>
                   <th className="p-2 border-r border-slate-900 w-24">Thứ</th>
@@ -609,9 +612,9 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
         {/* PAGE 2: DETAILED LESSON PLAN FOR THE SELECTED GRADE ONLY */}
         {activePlan && (
-          <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+          <div className="bg-white p-3.5 sm:p-6 md:p-8 rounded-2xl border border-slate-200 shadow-sm space-y-4 sm:space-y-5">
             {/* Running Page Header */}
-            <div className="flex items-center justify-between text-xs font-bold text-slate-900 border-b border-slate-900 pb-1.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] sm:text-xs font-bold text-slate-900 border-b border-slate-900 pb-1.5">
               <span className="uppercase">{schoolSettings.schoolName.trim() || 'ĐƠN VỊ: ..............................'}</span>
               <span className="uppercase">
                 KẾ HOẠCH BÀI DẠY {subjectCfg.fullOfficialName} · KHỐI {activePlan.grade} · TUẦN {selectedWeek}
@@ -695,11 +698,16 @@ export const TabExportPrint: React.FC<TabExportPrintProps> = ({
 
             {/* III. CÁC HOẠT ĐỘNG DẠY HỌC CHỦ YẾU (Flexible 2 / 3 / 4 Columns) */}
             <div className="space-y-1.5">
-              <h4 className="font-extrabold uppercase text-slate-900 text-xs">
-                III. CÁC HOẠT ĐỘNG DẠY HỌC CHỦ YẾU:
-              </h4>
-              <div className="overflow-x-auto border border-slate-900">
-                <table className="w-full text-xs text-left border-collapse">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-extrabold uppercase text-slate-900 text-xs">
+                  III. CÁC HOẠT ĐỘNG DẠY HỌC CHỦ YẾU:
+                </h4>
+                <span className="sm:hidden text-[11px] text-slate-500 font-medium no-print">
+                  ← Vuốt ngang →
+                </span>
+              </div>
+              <div className="overflow-x-auto touch-scroll-x border border-slate-900">
+                <table className="w-full min-w-[580px] text-xs text-left border-collapse">
                   <thead className="bg-slate-50 text-slate-900 font-bold text-center border-b border-slate-900">
                     <tr>
                       {tableConfig.showContentCol && (

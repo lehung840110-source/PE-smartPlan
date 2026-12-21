@@ -118,15 +118,53 @@ export function playApplause(): void {
   playTone(1046.5, 0.3, 'triangle', 0.14, 0.18);
 }
 
-// Vietnamese Text-to-Speech (Web Speech API)
+// High-clarity Vietnamese Child Student TTS (Gemini 3.8 TTS via /api/ai/robot-tts + browser fallback)
+let activeAudioEl: HTMLAudioElement | null = null;
+let activeFetchController: AbortController | null = null;
+let speechGenerationSeq = 0;
+const ttsBlobCache = new Map<string, string>();
+const MAX_CLIENT_TTS_CACHE = 40;
+
+function base64ToBlobUrl(base64: string, mimeType: string): string {
+  const binaryStr = window.atob(base64);
+  const len = binaryStr.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryStr.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType || 'audio/wav' });
+  return URL.createObjectURL(blob);
+}
+
 export function stopSpeaking(): void {
+  speechGenerationSeq += 1;
+  if (activeFetchController) {
+    try {
+      activeFetchController.abort();
+    } catch {
+      // ignore
+    }
+    activeFetchController = null;
+  }
+  if (activeAudioEl) {
+    try {
+      activeAudioEl.onended = null;
+      activeAudioEl.onerror = null;
+      activeAudioEl.pause();
+      activeAudioEl.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    activeAudioEl = null;
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
 }
 
-export function speakVietnamese(
-  text: string,
+function speakBrowserFallback(
+  clean: string,
+  seqId: number,
   options?: {
     rate?: number;
     pitch?: number;
@@ -135,34 +173,151 @@ export function speakVietnamese(
   }
 ): boolean {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    options?.onEnd?.();
     return false;
   }
-  const clean = (text || '').replace(/[*#•▪]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!clean) return false;
 
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = 'vi-VN';
-    utterance.rate = options?.rate ?? 1.0;
-    utterance.pitch = options?.pitch ?? 1.08;
+    // Slightly clearer, brighter child-like cadence for Vietnamese fallback
+    utterance.rate = Math.max(0.85, Math.min(1.25, (options?.rate ?? 1.0) * 0.96));
+    utterance.pitch = options?.pitch ?? 1.26;
+    utterance.volume = 1.0;
 
     const voices = window.speechSynthesis.getVoices();
     const viVoice =
-      voices.find((v) => v.lang.toLowerCase().startsWith('vi') && /female|linh|an|hoai|google/i.test(v.name)) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
+      voices.find(
+        (v) =>
+          v.lang.toLowerCase().startsWith('vi') &&
+          /hoaimy|linh|google|female|an\b|my/i.test(v.name)
+      ) || voices.find((v) => v.lang.toLowerCase().startsWith('vi'));
+
     if (viVoice) {
       utterance.voice = viVoice;
     }
 
-    utterance.onstart = () => options?.onStart?.();
-    utterance.onend = () => options?.onEnd?.();
-    utterance.onerror = () => options?.onEnd?.();
+    utterance.onstart = () => {
+      if (seqId === speechGenerationSeq) options?.onStart?.();
+    };
+    utterance.onend = () => {
+      if (seqId === speechGenerationSeq) options?.onEnd?.();
+    };
+    utterance.onerror = () => {
+      if (seqId === speechGenerationSeq) options?.onEnd?.();
+    };
 
     window.speechSynthesis.speak(utterance);
     return true;
   } catch {
-    options?.onEnd?.();
+    if (seqId === speechGenerationSeq) options?.onEnd?.();
     return false;
   }
+}
+
+export function speakVietnamese(
+  text: string,
+  options?: {
+    rate?: number;
+    pitch?: number;
+    mood?: 'happy' | 'speaking' | 'celebrating' | 'thinking' | 'encouraging';
+    onLoading?: () => void;
+    onStart?: () => void;
+    onEnd?: () => void;
+  }
+): boolean {
+  if (typeof window === 'undefined') return false;
+  const clean = (text || '').replace(/[*#•▪]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return false;
+
+  stopSpeaking();
+  const seqId = speechGenerationSeq;
+  const moodKey = options?.mood || 'happy';
+  const cacheKey = `${moodKey}::${clean}`;
+
+  const playBlobUrl = (blobUrl: string) => {
+    if (seqId !== speechGenerationSeq) return;
+    try {
+      const audio = new Audio(blobUrl);
+      audio.playbackRate = Math.max(0.85, Math.min(1.3, options?.rate ?? 1.0));
+      if ('preservesPitch' in audio) {
+        (audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;
+      }
+      activeAudioEl = audio;
+
+      audio.onplay = () => {
+        if (seqId === speechGenerationSeq) options?.onStart?.();
+      };
+      audio.onended = () => {
+        if (activeAudioEl === audio) activeAudioEl = null;
+        if (seqId === speechGenerationSeq) options?.onEnd?.();
+      };
+      audio.onerror = () => {
+        if (activeAudioEl === audio) activeAudioEl = null;
+        if (seqId === speechGenerationSeq) {
+          speakBrowserFallback(clean, seqId, options);
+        }
+      };
+
+      void audio.play().catch(() => {
+        if (activeAudioEl === audio) activeAudioEl = null;
+        if (seqId === speechGenerationSeq) {
+          speakBrowserFallback(clean, seqId, options);
+        }
+      });
+    } catch {
+      if (seqId === speechGenerationSeq) {
+        speakBrowserFallback(clean, seqId, options);
+      }
+    }
+  };
+
+  // Instant playback from client cache if previously synthesized
+  const cachedUrl = ttsBlobCache.get(cacheKey);
+  if (cachedUrl) {
+    playBlobUrl(cachedUrl);
+    return true;
+  }
+
+  // Request crystal-clear Vietnamese child student voice from server-side Gemini TTS
+  const controller = new AbortController();
+  activeFetchController = controller;
+  const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+  options?.onLoading?.();
+
+  void fetch('/api/ai/robot-tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: clean, mood: moodKey }),
+    signal: controller.signal,
+  })
+    .then(async (res) => {
+      window.clearTimeout(timeoutId);
+      if (seqId !== speechGenerationSeq) return;
+      if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data?.success || !data?.audioBase64) {
+        throw new Error('No TTS audio payload');
+      }
+      const blobUrl = base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/wav');
+      if (ttsBlobCache.size >= MAX_CLIENT_TTS_CACHE) {
+        const oldestKey = ttsBlobCache.keys().next().value;
+        if (oldestKey) {
+          const oldUrl = ttsBlobCache.get(oldestKey);
+          if (oldUrl) URL.revokeObjectURL(oldUrl);
+          ttsBlobCache.delete(oldestKey);
+        }
+      }
+      ttsBlobCache.set(cacheKey, blobUrl);
+      playBlobUrl(blobUrl);
+    })
+    .catch(() => {
+      window.clearTimeout(timeoutId);
+      if (seqId !== speechGenerationSeq) return;
+      // Seamless offline / no-backend fallback with tuned Vietnamese child pitch
+      speakBrowserFallback(clean, seqId, options);
+    });
+
+  return true;
 }
