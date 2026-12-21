@@ -2,5 +2,6 @@
   "name": "Smart Plan 2.0",
   "description": "Smart Plan 2.0 - Phần mềm quản lý kế hoạch bài dạy, bóc tách hình ảnh SGK chuẩn GDPT 2018 và thư viện kịch bản cho các môn Âm nhạc, Mỹ thuật, Lịch sử & Địa lí, Tự nhiên & Xã hội và Đạo đức.",
   "permissions": [],
-  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

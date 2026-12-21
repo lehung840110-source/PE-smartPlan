@@ -11,7 +11,15 @@ import {
   ChevronUp,
   MessageSquare,
 } from 'lucide-react';
-import { playApplause, playBellStart, speakVietnamese, stopSpeaking } from '../utils/classroomAudio';
+import {
+  StudentVoiceGender,
+  getSavedStudentVoiceGender,
+  playApplause,
+  playBellStart,
+  saveStudentVoiceGender,
+  speakVietnamese,
+  stopSpeaking,
+} from '../utils/classroomAudio';
 
 export type RobotMood = 'happy' | 'speaking' | 'celebrating' | 'thinking' | 'encouraging';
 
@@ -46,6 +54,8 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isLoadingVoice, setIsLoadingVoice] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voiceGender, setVoiceGender] = useState<StudentVoiceGender>(() => getSavedStudentVoiceGender());
+  const [lastVoiceSource, setLastVoiceSource] = useState<'ai' | 'browser' | 'error' | null>(null);
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [customBubble, setCustomBubble] = useState<string>('');
   const [localMood, setLocalMood] = useState<RobotMood>('happy');
@@ -67,8 +77,10 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
       if (voiceEnabled) {
         speakVietnamese(externalMessage, {
           rate: speechRate,
+          gender: voiceGender,
           mood: moodOverride || 'happy',
           onLoading: () => setIsLoadingVoice(true),
+          onVoiceSource: (src) => setLastVoiceSource(src),
           onStart: () => {
             setIsLoadingVoice(false);
             setIsSpeaking(true);
@@ -100,14 +112,21 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
 
   const bubbleText = customBubble || currentSlideScript || `Xin chào lớp ${grade}! Hôm nay chúng mình cùng học bài "${lessonTitle}".`;
 
-  const speakNow = (text: string, mood: RobotMood = 'speaking') => {
+  const speakNow = (
+    text: string,
+    mood: RobotMood = 'speaking',
+    genderOverride?: StudentVoiceGender
+  ) => {
+    const targetGender = genderOverride || voiceGender;
     setCustomBubble(text);
     setLocalMood(mood);
     if (!voiceEnabled) return;
     speakVietnamese(text, {
       rate: speechRate,
+      gender: targetGender,
       mood,
       onLoading: () => setIsLoadingVoice(true),
+      onVoiceSource: (src) => setLastVoiceSource(src),
       onStart: () => {
         setIsLoadingVoice(false);
         setIsSpeaking(true);
@@ -118,6 +137,16 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
         setLocalMood('happy');
       },
     });
+  };
+
+  const handleSelectGender = (nextGender: StudentVoiceGender) => {
+    setVoiceGender(nextGender);
+    saveStudentVoiceGender(nextGender);
+    const sample =
+      nextGender === 'male'
+        ? `Xin chào quý thầy cô và các bạn! Mình là bạn nam MiMi lớp ${grade}, rất vui được đồng hành cùng cả lớp!`
+        : `Xin chào quý thầy cô và các bạn! Mình là bạn nữ MiMi lớp ${grade}, rất vui được đồng hành cùng cả lớp!`;
+    speakNow(sample, 'happy', nextGender);
   };
 
   const handleIntroLesson = () => {
@@ -187,8 +216,16 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
 
         {/* Robot Head Shell (smooth pearl white) */}
         <rect x="22" y="19" width="66" height="47" rx="18" fill="#ffffff" stroke="#0f766e" strokeWidth="3" />
-        {/* Cute little student cap accent / brow highlight */}
-        <path d="M35 23.5 H75" stroke="#ccfbf1" strokeWidth="2.5" strokeLinecap="round" />
+        {/* Cute little student accent: bow hairpin for HS Nữ, sporty stripe for HS Nam */}
+        {voiceGender === 'female' ? (
+          <g>
+            <path d="M74 17 L83 13 L81 22 Z" fill="#f43f5e" stroke="#be123c" strokeWidth="1" strokeLinejoin="round" />
+            <path d="M74 17 L68 11 L66 19 Z" fill="#fb7185" stroke="#be123c" strokeWidth="1" strokeLinejoin="round" />
+            <circle cx="74" cy="17" r="2.6" fill="#ffe4e6" stroke="#be123c" strokeWidth="1" />
+          </g>
+        ) : (
+          <path d="M36 23.5 H74" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" />
+        )}
 
         {/* Glossy Dark Visor Face */}
         <rect x="30" y="27" width="50" height="31" rx="12" fill="#0f172a" />
@@ -401,21 +438,53 @@ export const ClassroomRobotAssistant: React.FC<ClassroomRobotAssistantProps> = (
 
       {/* Robot + Speech Bubble */}
       <div className="p-3.5 flex items-start gap-3">
-        <div className="flex flex-col items-center gap-1">
+        <div className="flex flex-col items-center gap-1.5 shrink-0">
           <RobotAvatarSvg size={82} />
           <span className="text-[10px] font-extrabold text-emerald-700 text-center leading-tight">
             {isLoadingVoice
-              ? 'Đang mở giọng...'
+              ? 'Đang tạo giọng...'
               : isSpeaking
-              ? 'Đang nói...'
+              ? lastVoiceSource === 'ai'
+                ? 'Giọng thật AI'
+                : 'Đang nói...'
               : activeMood === 'celebrating'
               ? 'Chúc mừng!'
-              : 'Giọng thiếu nhi'}
+              : voiceGender === 'male'
+              ? 'HS Nam · Khăn đỏ'
+              : 'HS Nữ · Khăn đỏ'}
           </span>
         </div>
 
-        <div className="flex-1 min-w-0 space-y-2.5">
-          <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200/80 text-xs sm:text-sm text-slate-800 leading-relaxed max-h-28 overflow-y-auto">
+        <div className="flex-1 min-w-0 space-y-2">
+          {/* Student Gender Voice Selector (Học sinh Nữ / Học sinh Nam) */}
+          <div className="flex items-center justify-between gap-1.5 bg-slate-100 p-1 rounded-xl">
+            <button
+              type="button"
+              onClick={() => handleSelectGender('female')}
+              className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
+                voiceGender === 'female'
+                  ? 'bg-white text-rose-700 shadow-2xs border border-rose-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Chọn giọng thật học sinh nữ Tiểu học"
+            >
+              Giọng HS Nữ
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectGender('male')}
+              className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
+                voiceGender === 'male'
+                  ? 'bg-white text-sky-700 shadow-2xs border border-sky-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Chọn giọng thật học sinh nam Tiểu học"
+            >
+              Giọng HS Nam
+            </button>
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200/80 text-xs sm:text-sm text-slate-800 leading-relaxed max-h-24 overflow-y-auto">
             {bubbleText}
           </div>
 

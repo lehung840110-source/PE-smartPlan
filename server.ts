@@ -42,6 +42,21 @@ if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
   });
 }
 
+function getAudioAi(): GoogleGenAI | null {
+  if (audioAi) return audioAi;
+  const runtimeKey = process.env.GEMINI_API_KEY;
+  if (runtimeKey && runtimeKey !== 'MY_GEMINI_API_KEY') {
+    audioAi = new GoogleGenAI({
+      apiKey: runtimeKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: { 'User-Agent': 'aistudio-build' },
+      },
+    });
+  }
+  return audioAi;
+}
+
 interface ServerSubjectMeta {
   name: string;
   shortName: string;
@@ -2198,14 +2213,15 @@ Yêu cầu: Đúng ${mcqCount} câu trắc nghiệm (options có đúng 4 phần
   }
 });
 
-// In-memory LRU cache for Robot MiMi child voice WAV audio (avoids redundant TTS calls)
+// In-memory LRU cache for Robot MiMi student voice WAV audio (avoids redundant TTS calls)
 const robotTtsCache = new Map<string, { audioBase64: string; mimeType: string }>();
-const MAX_TTS_CACHE = 60;
+const MAX_TTS_CACHE = 80;
 
-// API: Giọng đọc thiếu nhi Việt Nam rõ nét cho Rô-bốt MiMi bằng Gemini 3.8 TTS
+// API: Giọng thật học sinh Tiểu học Việt Nam (Nam / Nữ) rõ ràng cho Rô-bốt MiMi bằng Gemini 3.8 Flash TTS
 app.post('/api/ai/robot-tts', async (req: Request, res: Response) => {
   const rawText = typeof req.body?.text === 'string' ? req.body.text : '';
   const mood = typeof req.body?.mood === 'string' ? req.body.mood : 'happy';
+  const gender: 'female' | 'male' = req.body?.gender === 'male' ? 'male' : 'female';
   const cleanText = rawText
     .replace(/[*#•▪]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -2216,34 +2232,44 @@ app.post('/api/ai/robot-tts', async (req: Request, res: Response) => {
     return res.status(400).json({ success: false, error: 'Thiếu nội dung lời thoại cần đọc.' });
   }
 
-  const cacheKey = `${mood}::${cleanText}`;
+  const cacheKey = `${gender}::${mood}::${cleanText}`;
   const cached = robotTtsCache.get(cacheKey);
   if (cached) {
     return res.json({
       success: true,
       source: 'cache',
+      gender,
       audioBase64: cached.audioBase64,
       mimeType: cached.mimeType,
     });
   }
 
-  if (!audioAi) {
+  const ttsClient = getAudioAi();
+  if (!ttsClient) {
     return res.status(503).json({
       success: false,
-      error: 'Chưa cấu hình GEMINI_API_KEY cho giọng đọc AI.',
+      error: 'Chưa cấu hình GEMINI_API_KEY cho giọng đọc học sinh AI.',
     });
   }
 
-  try {
-    const styleByMood =
-      mood === 'celebrating'
-        ? 'Bright, cheerful 9-year-old Vietnamese primary school student child voice, joyful and excited congratulatory tone, crystal clear Vietnamese pronunciation with crisp articulation for a classroom'
-        : mood === 'encouraging'
-        ? 'Sweet, gentle 9-year-old Vietnamese primary school student child voice, warm and encouraging friendly tone, crystal clear slow-to-medium Vietnamese pronunciation easy for children to hear'
-        : 'Bright, lively 9-year-old Vietnamese primary school student child voice wearing a red pioneer scarf, friendly polite classroom helper tone, crystal clear Vietnamese pronunciation with natural pacing';
+  const isBoy = gender === 'male';
+  const basePersona = isBoy
+    ? 'Authentic, natural, crystal-clear 9-year-old Vietnamese elementary school boy voice (học sinh nam tiểu học Việt Nam), standard Northern Vietnamese accent, crisp clear pronunciation of every Vietnamese tone and syllable, lively and polite'
+    : 'Authentic, natural, crystal-clear 9-year-old Vietnamese elementary school girl voice (học sinh nữ tiểu học Việt Nam), standard Northern Vietnamese accent, crisp clear pronunciation of every Vietnamese tone and syllable, bright and friendly';
 
-    const interaction = await audioAi.interactions.create({
-      model: 'gemini-3.8-flash-lite-tts',
+  const moodDirection =
+    mood === 'celebrating'
+      ? 'joyful, excited congratulatory tone like cheering for a classmate'
+      : mood === 'encouraging'
+      ? 'warm, gentle, encouraging friend tone with clear steady pacing'
+      : 'cheerful, clear, natural classroom helper pacing easy for elementary students to hear';
+
+  const voice = isBoy ? 'Puck' : 'Zephyr';
+  const style = `${basePersona}, ${moodDirection}.`;
+
+  const callTtsModel = async (model: string) => {
+    const interaction = await ttsClient.interactions.create({
+      model,
       input: [
         {
           type: 'text',
@@ -2251,7 +2277,7 @@ app.post('/api/ai/robot-tts', async (req: Request, res: Response) => {
           annotations: [
             {
               type: 'speech_metadata',
-              style: styleByMood,
+              style,
             },
           ],
         },
@@ -2261,14 +2287,23 @@ app.post('/api/ai/robot-tts', async (req: Request, res: Response) => {
         speech_config: [
           {
             language: 'vi-VN',
-            voice: 'Zephyr',
+            voice,
           },
         ],
       },
       store: false,
     } as any);
+    return (interaction as any)?.output_audio;
+  };
 
-    const audio = (interaction as any)?.output_audio;
+  try {
+    let audio = await callTtsModel('gemini-3.8-flash-tts').catch(() => null);
+    let usedModel = 'gemini-3.8-flash-tts';
+    if (!audio?.data) {
+      audio = await callTtsModel('gemini-3.8-flash-lite-tts');
+      usedModel = 'gemini-3.8-flash-lite-tts';
+    }
+
     if (audio?.data) {
       const mimeType = audio.mime_type || 'audio/wav';
       if (robotTtsCache.size >= MAX_TTS_CACHE) {
@@ -2278,7 +2313,8 @@ app.post('/api/ai/robot-tts', async (req: Request, res: Response) => {
       robotTtsCache.set(cacheKey, { audioBase64: audio.data, mimeType });
       return res.json({
         success: true,
-        source: 'gemini-3.8-flash-lite-tts',
+        source: usedModel,
+        gender,
         audioBase64: audio.data,
         mimeType,
       });
@@ -2292,7 +2328,7 @@ app.post('/api/ai/robot-tts', async (req: Request, res: Response) => {
     console.warn('Robot TTS API error:', err?.message || err);
     return res.status(502).json({
       success: false,
-      error: err?.message || 'Lỗi tạo giọng đọc thiếu nhi AI.',
+      error: err?.message || 'Lỗi tạo giọng đọc học sinh AI.',
     });
   }
 });
