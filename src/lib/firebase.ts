@@ -16,6 +16,7 @@ import {
   getDocFromServer,
   setDoc,
   updateDoc,
+  deleteDoc,
   collection,
   query,
   where,
@@ -33,7 +34,15 @@ import {
 } from '../types/gdtc';
 import { MasterPlanItem } from '../data/masterTemplateTuan8';
 
-export const ADMIN_EMAIL = 'lehung840110@gmail.com';
+export const OFFICIAL_DOMAIN = 'smartplan.pro.vn';
+export const OFFICIAL_SITE_URL = 'https://smartplan.pro.vn';
+export const OFFICIAL_PE_SITE_URL = 'https://pe.smartplan.pro.vn';
+export const OFFICIAL_ADMIN_EMAIL = 'quantri@smartplan.pro.vn';
+export const ADMIN_EMAIL = OFFICIAL_ADMIN_EMAIL;
+export const ADMIN_EMAILS: readonly string[] = [
+  'quantri@smartplan.pro.vn',
+  'lehung840110@gmail.com',
+];
 
 // Single Firebase App instance shared by Auth, Firestore, and Google Drive OAuth
 const app = initializeApp(firebaseConfig);
@@ -251,9 +260,14 @@ export interface CloudWorkspaceState {
   updatedAt?: Timestamp | null;
 }
 
+export function isAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return ADMIN_EMAILS.includes(email.trim().toLowerCase());
+}
+
 export function isUserAdmin(user: User | null): boolean {
   if (!user || !user.email) return false;
-  return user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() && user.emailVerified;
+  return isAdminEmail(user.email) && user.emailVerified;
 }
 
 export function detectDeviceInfo(): { deviceType: 'desktop' | 'mobile' | 'tablet'; label: string } {
@@ -860,5 +874,133 @@ export async function updateAdminUserFlags(
     await updateDoc(doc(db, 'users', targetUid), cleanPatch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export type AppReviewCategory = 'rating' | 'feature' | 'bug' | 'support';
+export type AppReviewSubject = SubjectId | 'all';
+
+export interface AppReviewRecord {
+  id: string;
+  uid: string;
+  authorName: string;
+  roleLabel?: string;
+  subject: AppReviewSubject;
+  category: AppReviewCategory;
+  rating: number;
+  comment: string;
+  isPublic: boolean;
+  adminReply?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export async function fetchPublicAppReviews(maxCount = 50): Promise<AppReviewRecord[]> {
+  const path = 'appReviews';
+  try {
+    const q = query(
+      collection(db, 'appReviews'),
+      where('isPublic', '==', true),
+      limit(Math.min(100, Math.max(1, maxCount)))
+    );
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<AppReviewRecord, 'id'>),
+    }));
+    items.sort((a, b) => {
+      const ta = a.createdAt?.toMillis?.() ?? 0;
+      const tb = b.createdAt?.toMillis?.() ?? 0;
+      return tb - ta;
+    });
+    return items;
+  } catch (error) {
+    console.warn('Load appReviews notice:', path, error);
+    return [];
+  }
+}
+
+export async function submitAppReview(
+  user: User,
+  input: {
+    authorName: string;
+    roleLabel?: string;
+    subject: AppReviewSubject;
+    category: AppReviewCategory;
+    rating: number;
+    comment: string;
+  }
+): Promise<AppReviewRecord> {
+  if (!user.uid || !user.emailVerified) {
+    throw new Error('Vui lòng đăng nhập bằng tài khoản Google đã xác minh để gửi đánh giá.');
+  }
+  const reviewId = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const path = `appReviews/${reviewId}`;
+  const cleanAuthor = (input.authorName.trim() || user.displayName || 'Giáo viên Tiểu học').slice(0, 80);
+  const cleanRole = (input.roleLabel || '').trim().slice(0, 80);
+  const cleanRating = Math.min(5, Math.max(1, Math.round(Number(input.rating) || 5)));
+  const cleanComment = input.comment.trim().slice(0, 1000);
+
+  if (cleanComment.length < 3) {
+    throw new Error('Vui lòng nhập nội dung góp ý hoặc đánh giá (tối thiểu 3 ký tự).');
+  }
+
+  const payload: Record<string, unknown> = {
+    uid: user.uid,
+    authorName: cleanAuthor,
+    subject: input.subject,
+    category: input.category,
+    rating: cleanRating,
+    comment: cleanComment,
+    isPublic: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanRole) {
+    payload.roleLabel = cleanRole;
+  }
+
+  try {
+    await setDoc(doc(db, 'appReviews', reviewId), payload);
+    return {
+      id: reviewId,
+      uid: user.uid,
+      authorName: cleanAuthor,
+      roleLabel: cleanRole || undefined,
+      subject: input.subject,
+      category: input.category,
+      rating: cleanRating,
+      comment: cleanComment,
+      isPublic: true,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function replyToAppReviewAsAdmin(reviewId: string, adminReply: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !isUserAdmin(user)) {
+    throw new Error('Chỉ Quản trị viên mới có quyền phản hồi đánh giá.');
+  }
+  const path = `appReviews/${reviewId}`;
+  try {
+    await updateDoc(doc(db, 'appReviews', reviewId), {
+      adminReply: adminReply.trim().slice(0, 600),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteAppReview(reviewId: string): Promise<void> {
+  const path = `appReviews/${reviewId}`;
+  try {
+    await deleteDoc(doc(db, 'appReviews', reviewId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

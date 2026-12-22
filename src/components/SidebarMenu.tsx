@@ -3,6 +3,8 @@ import { User } from 'firebase/auth';
 import {
   ActivityLogRecord,
   FeatureFlagsConfig,
+  OFFICIAL_ADMIN_EMAIL,
+  OFFICIAL_DOMAIN,
   UserProfileRecord,
   isUserAdmin,
   getTodayDateKey,
@@ -33,6 +35,9 @@ import {
   ClipboardCheck,
   Users,
   X,
+  Info,
+  BookOpen,
+  Star,
 } from 'lucide-react';
 
 interface SidebarMenuProps {
@@ -55,6 +60,7 @@ interface SidebarMenuProps {
   onOpenMediaComms: () => void;
   onOpenAdmin: () => void;
   onOpenStudentPicker: () => void;
+  onOpenPortalSection?: (section: 'about' | 'features' | 'guide' | 'feedback') => void;
   adminUsers: UserProfileRecord[];
   adminLogs: ActivityLogRecord[];
   isLoadingAdminStats: boolean;
@@ -70,6 +76,7 @@ const STEP_LABELS: Record<string, { short: string; step: number }> = {
   'tab-export': { short: 'Xem & In', step: 6 },
   'tab-presentation': { short: 'Chiếu 10 Slide', step: 7 },
   'tab-assessment': { short: 'Đề thi & TT27', step: 8 },
+  'tab-about': { short: 'Giới thiệu & Đánh giá', step: 0 },
 };
 
 export const SidebarMenu: React.FC<SidebarMenuProps> = ({
@@ -92,6 +99,7 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
   onOpenMediaComms,
   onOpenAdmin,
   onOpenStudentPicker,
+  onOpenPortalSection,
   adminUsers,
   adminLogs,
   isLoadingAdminStats,
@@ -185,7 +193,7 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
           <div className="min-w-0">
             <p className="text-xs font-extrabold text-slate-900 truncate">Danh Mục Phân Hệ</p>
             <p className="text-[11px] text-slate-500">
-              Bước {currentStep.step} · {currentStep.short}
+              {currentStep.step > 0 ? `Bước ${currentStep.step} · ${currentStep.short}` : currentStep.short}
             </p>
           </div>
           <div className="flex items-center gap-1 shrink-0">
@@ -464,6 +472,46 @@ export const SidebarMenu: React.FC<SidebarMenuProps> = ({
               </button>
             );
           })}
+        </div>
+
+        {/* Thông Tin · Hướng Dẫn · Góp Ý Đánh Giá */}
+        <div className="pt-2 border-t border-slate-100 space-y-1">
+          <p className="px-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            Thông Tin &amp; Hỗ Trợ
+          </p>
+          {[
+            { section: 'about' as const, label: 'Giới thiệu & Tính năng', icon: Info },
+            { section: 'guide' as const, label: 'Hướng dẫn sử dụng', icon: BookOpen },
+            { section: 'feedback' as const, label: 'Góp ý & Đánh giá sao', icon: Star },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.section}
+                type="button"
+                onClick={() => {
+                  if (onOpenPortalSection) {
+                    onOpenPortalSection(item.section);
+                  } else {
+                    setActiveTab('tab-about');
+                  }
+                  closeOnMobile();
+                }}
+                className="w-full min-h-[40px] lg:min-h-0 px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-slate-600 hover:bg-slate-100 flex items-center gap-2 transition cursor-pointer"
+              >
+                <Icon
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    item.section === 'feedback' ? 'text-amber-500' : 'text-emerald-600'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+          <div className="px-2.5 pt-1.5 text-[10px] text-slate-400 leading-relaxed">
+            <p className="font-semibold text-slate-500">{OFFICIAL_DOMAIN}</p>
+            <p className="truncate">{OFFICIAL_ADMIN_EMAIL}</p>
+          </div>
         </div>
 
         {/* STRICT ADMIN-ONLY: Thống kê truy cập [Cloud] Widget & Quản Trị */}

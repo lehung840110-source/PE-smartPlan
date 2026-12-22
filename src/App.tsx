@@ -11,6 +11,7 @@ import { TabGenerator } from './components/TabGenerator';
 import { TabExportPrint } from './components/TabExportPrint';
 import { TabPresentationStudio } from './components/TabPresentationStudio';
 import { TabAssessmentSuite } from './components/TabAssessmentSuite';
+import { TabAboutGuideFeedback, PortalSectionId } from './components/TabAboutGuideFeedback';
 import { StudentPickerModal } from './components/StudentPickerModal';
 import { SettingsModal } from './components/SettingsModal';
 import { SelectCellModal } from './components/SelectCellModal';
@@ -57,6 +58,9 @@ import {
   DEFAULT_FEATURE_FLAGS,
   DEFAULT_UI_VISIBILITY,
   FeatureFlagsConfig,
+  OFFICIAL_ADMIN_EMAIL,
+  OFFICIAL_DOMAIN,
+  OFFICIAL_SITE_URL,
   SeasonTheme,
   UiVisibilityConfig,
   UserProfileRecord,
@@ -174,9 +178,18 @@ function getInitialTableConfig(): LessonTableConfig {
 export default function App() {
   const [activeSubject, setActiveSubject] = useState<SubjectId>(getInitialSubject);
   const [activeTab, setActiveTab] = useState<string>('tab-export');
+  const [portalSection, setPortalSection] = useState<PortalSectionId>('about');
   const [tableConfig, setTableConfig] = useState<LessonTableConfig>(getInitialTableConfig);
   const [seasonTheme, setSeasonTheme] = useState<SeasonTheme>(getInitialSeason);
   const [uiVisibility, setUiVisibility] = useState<UiVisibilityConfig>(getInitialUiVisibility);
+
+  const handleOpenPortalSection = useCallback((nextSection: PortalSectionId) => {
+    setPortalSection(nextSection);
+    setActiveTab('tab-about');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
 
   // Banner inline editor state
   const [isEditingBanner, setIsEditingBanner] = useState(false);
@@ -1203,6 +1216,7 @@ export default function App() {
         onOpenStudentPicker={() => {
           if (isAdmin || featureFlags.enableStudentPicker) setIsStudentPickerOpen(true);
         }}
+        onOpenPortalSection={handleOpenPortalSection}
         currentWeek={week}
         onChangeWeek={handleChangeWeek}
         onSaveCurrentWeek={handleSaveCurrentWeekToCloud}
@@ -1245,6 +1259,7 @@ export default function App() {
           onOpenStudentPicker={() => {
             if (isAdmin || featureFlags.enableStudentPicker) setIsStudentPickerOpen(true);
           }}
+          onOpenPortalSection={handleOpenPortalSection}
           adminUsers={adminUsers}
           adminLogs={adminLogs}
           isLoadingAdminStats={isLoadingAdminStats}
@@ -1599,6 +1614,76 @@ export default function App() {
               canUseAiExam={isAdmin || featureFlags.enableAiExamGenerator}
             />
           )}
+
+          {activeTab === 'tab-about' && (
+            <TabAboutGuideFeedback
+              initialSection={portalSection}
+              user={user}
+              featureFlags={featureFlags}
+              onSignInGoogle={handleSignInGoogle}
+              onNavigateTab={setActiveTab}
+              onOpenStudentPicker={() => {
+                if (isAdmin || featureFlags.enableStudentPicker) setIsStudentPickerOpen(true);
+              }}
+              onOpenBackupDrive={() => {
+                if (isAdmin || featureFlags.enableDriveSync) setIsBackupDriveOpen(true);
+              }}
+              showToast={showToast}
+            />
+          )}
+
+          {/* Quiet Official Footer */}
+          <footer className="mt-4 pt-4 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-500 no-print">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="font-bold text-slate-700">Smart Plan 2.0</span>
+              <span>·</span>
+              <a
+                href={OFFICIAL_SITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-emerald-700 hover:underline"
+              >
+                {OFFICIAL_DOMAIN}
+              </a>
+              <span>·</span>
+              <a
+                href={`mailto:${OFFICIAL_ADMIN_EMAIL}`}
+                className="hover:text-emerald-700 hover:underline"
+              >
+                {OFFICIAL_ADMIN_EMAIL}
+              </a>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button
+                type="button"
+                onClick={() => handleOpenPortalSection('about')}
+                className="hover:text-emerald-700 font-semibold cursor-pointer"
+              >
+                Giới thiệu
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenPortalSection('features')}
+                className="hover:text-emerald-700 font-semibold cursor-pointer"
+              >
+                Tính năng
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenPortalSection('guide')}
+                className="hover:text-emerald-700 font-semibold cursor-pointer"
+              >
+                Hướng dẫn
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenPortalSection('feedback')}
+                className="text-emerald-700 hover:text-emerald-900 font-bold cursor-pointer"
+              >
+                Góp ý &amp; Đánh giá sao
+              </button>
+            </div>
+          </footer>
         </main>
       </div>
 

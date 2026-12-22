@@ -36,7 +36,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerified() && request.auth.token.email == 'lehung840110@gmail.com';
+      return isVerified() && request.auth.token.email in [
+        'quantri@smartplan.pro.vn',
+        'lehung840110@gmail.com'
+      ];
     }
 
     function isAdmin() {
@@ -61,10 +64,16 @@ service cloud.firestore {
           'enforceWeeklyQuota', 'defaultWeeklyLimit', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'enableAiMediaStudio', 'enableDriveSync', 'enableWordPdfExport',
-          'enableLessonImport', 'enableLearningResources', 'enableColumnCustomizer',
-          'enforceWeeklyQuota', 'defaultWeeklyLimit', 'maintenanceNotice', 'updatedAt'
+          'configVersion',
+          'enableWordPdfExport', 'enableColumnCustomizer', 'enableLearningResources',
+          'enableStudentPicker', 'enforceWeeklyQuota',
+          'enablePresentationStudio', 'enableAssessmentSuite',
+          'enableDriveSync', 'enableLessonImport',
+          'enableAiMediaStudio', 'enableAiLessonGenerator', 'enableAiVisionScan',
+          'enableAiSlideGenerator', 'enableAiExamGenerator',
+          'defaultWeeklyLimit', 'maintenanceNotice', 'updatedAt'
         ])
+        && (!('configVersion' in data) || (data.configVersion is number && data.configVersion >= 1 && data.configVersion <= 100))
         && data.enableAiMediaStudio is bool
         && data.enableDriveSync is bool
         && data.enableWordPdfExport is bool
@@ -72,6 +81,13 @@ service cloud.firestore {
         && data.enableLearningResources is bool
         && data.enableColumnCustomizer is bool
         && data.enforceWeeklyQuota is bool
+        && (!('enableStudentPicker' in data) || data.enableStudentPicker is bool)
+        && (!('enablePresentationStudio' in data) || data.enablePresentationStudio is bool)
+        && (!('enableAssessmentSuite' in data) || data.enableAssessmentSuite is bool)
+        && (!('enableAiLessonGenerator' in data) || data.enableAiLessonGenerator is bool)
+        && (!('enableAiVisionScan' in data) || data.enableAiVisionScan is bool)
+        && (!('enableAiSlideGenerator' in data) || data.enableAiSlideGenerator is bool)
+        && (!('enableAiExamGenerator' in data) || data.enableAiExamGenerator is bool)
         && data.defaultWeeklyLimit is number && data.defaultWeeklyLimit >= 1 && data.defaultWeeklyLimit <= 999
         && (!('maintenanceNotice' in data) || (data.maintenanceNotice is string && data.maintenanceNotice.size() <= 300))
         && data.updatedAt is timestamp;
@@ -185,6 +201,28 @@ service cloud.firestore {
         && data.uid is string && data.uid == uid && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && data.createdAt is timestamp;
+    }
+
+    function isValidAppReview(data) {
+      return data.keys().hasAll([
+          'uid', 'authorName', 'subject', 'category', 'rating',
+          'comment', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'authorName', 'roleLabel', 'subject', 'category', 'rating',
+          'comment', 'isPublic', 'adminReply', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('roleLabel' in data) || (data.roleLabel is string && data.roleLabel.size() <= 80))
+        && data.subject is string && data.subject in ['am_nhac', 'my_thuat', 'lich_su', 'tnxh', 'dao_duc', 'all']
+        && data.category is string && data.category in ['rating', 'feature', 'bug', 'support']
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 1000
+        && data.isPublic is bool
+        && (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // --- Collection Rules ---
@@ -349,6 +387,45 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // 4. App Reviews & Star Ratings (Public non-PII reviews, verified user submission, Admin moderation/reply)
+    match /appReviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (existing().isPublic == true || isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if resource.data.isPublic == true || isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(reviewId)
+        && isValidAppReview(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().isPublic == true
+        && !('adminReply' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(reviewId)
+        && isValidAppReview(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin moderation or official reply
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['adminReply', 'isPublic', 'updatedAt'])
+          ) ||
+          // Action 2: Original author edits their own review/rating
+          (
+            isVerifiedOwner(existing().uid)
+            && incoming().isPublic == existing().isPublic
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName', 'roleLabel', 'subject', 'category', 'rating', 'comment', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(reviewId) && (isAdmin() || (isVerified() && existing().uid == request.auth.uid));
     }
   }
 }

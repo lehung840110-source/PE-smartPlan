@@ -4,6 +4,7 @@ import { SchoolSettings, SubjectId } from '../types/gdtc';
 import { SUBJECTS_LIST, SUBJECTS_MAP } from '../data/multiSubjectData';
 import {
   FeatureFlagsConfig,
+  OFFICIAL_DOMAIN,
   SeasonTheme,
   UiVisibilityConfig,
   isUserAdmin,
@@ -45,6 +46,8 @@ import {
   Presentation,
   ClipboardCheck,
   Users,
+  Info,
+  Star,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -72,6 +75,7 @@ interface HeaderProps {
   onOpenMediaComms: () => void;
   onOpenAdmin: () => void;
   onOpenStudentPicker: () => void;
+  onOpenPortalSection?: (section: 'about' | 'features' | 'guide' | 'feedback') => void;
   currentWeek: number;
   onChangeWeek: (nextWeek: number) => void;
   onSaveCurrentWeek: () => Promise<void>;
@@ -119,6 +123,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenMediaComms,
   onOpenAdmin,
   onOpenStudentPicker,
+  onOpenPortalSection,
   currentWeek,
   onChangeWeek,
   onSaveCurrentWeek,
@@ -192,7 +197,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
                   <p className="text-[10px] sm:text-[11px] text-slate-500 truncate">
                     <span className="sm:hidden">{subjectCfg.shortName} · Tuần {currentWeek}</span>
-                    <span className="hidden sm:inline">Giáo án 5 môn · GDPT 2018 · CV 2345</span>
+                    <span className="hidden sm:inline">{OFFICIAL_DOMAIN} · Giáo án 5 môn · GDPT 2018</span>
                   </p>
                 </div>
               </div>
@@ -786,6 +791,34 @@ export const Header: React.FC<HeaderProps> = ({
                   <ClipboardCheck className="w-3.5 h-3.5" /> 8. Đề Thi · Ma Trận · Nhận Xét TT27
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenPortalSection ? onOpenPortalSection('about') : setActiveTab('tab-about')
+                }
+                className={`min-h-[40px] sm:min-h-0 py-2 px-1 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                  activeTab === 'tab-about'
+                    ? 'border-emerald-600 text-emerald-700'
+                    : 'border-transparent text-slate-500 hover:text-emerald-700'
+                }`}
+              >
+                <Info className="w-3.5 h-3.5" /> Giới Thiệu · Hướng Dẫn
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenPortalSection ? onOpenPortalSection('feedback') : setActiveTab('tab-about')
+                }
+                className={`min-h-[40px] sm:min-h-0 py-2 px-1 text-xs font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer shrink-0 ${
+                  activeTab === 'tab-about'
+                    ? 'border-transparent text-amber-700 hover:text-amber-800'
+                    : 'border-transparent text-slate-500 hover:text-amber-700'
+                }`}
+              >
+                <Star className="w-3.5 h-3.5 text-amber-500" /> Góp Ý &amp; Đánh Giá
+              </button>
             </nav>
           )}
         </div>

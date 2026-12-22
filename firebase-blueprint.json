@@ -55,13 +55,21 @@
       "description": "Global Admin-controlled feature toggles and default quota settings for regular users.",
       "type": "object",
       "properties": {
-        "enableAiMediaStudio": { "type": "boolean" },
-        "enableDriveSync": { "type": "boolean" },
+        "configVersion": { "type": "number" },
         "enableWordPdfExport": { "type": "boolean" },
-        "enableLessonImport": { "type": "boolean" },
-        "enableLearningResources": { "type": "boolean" },
         "enableColumnCustomizer": { "type": "boolean" },
+        "enableLearningResources": { "type": "boolean" },
+        "enableStudentPicker": { "type": "boolean" },
         "enforceWeeklyQuota": { "type": "boolean" },
+        "enablePresentationStudio": { "type": "boolean" },
+        "enableAssessmentSuite": { "type": "boolean" },
+        "enableDriveSync": { "type": "boolean" },
+        "enableLessonImport": { "type": "boolean" },
+        "enableAiMediaStudio": { "type": "boolean" },
+        "enableAiLessonGenerator": { "type": "boolean" },
+        "enableAiVisionScan": { "type": "boolean" },
+        "enableAiSlideGenerator": { "type": "boolean" },
+        "enableAiExamGenerator": { "type": "boolean" },
         "defaultWeeklyLimit": { "type": "number" },
         "maintenanceNotice": { "type": "string", "maxLength": 300 },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -167,6 +175,35 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "createdAt"]
+    },
+    "AppReview": {
+      "title": "AppReview",
+      "description": "Public non-PII teacher star rating and product feedback for Smart Plan 2.0.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "roleLabel": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "enum": ["am_nhac", "my_thuat", "lich_su", "tnxh", "dao_duc", "all"] },
+        "category": { "type": "string", "enum": ["rating", "feature", "bug", "support"] },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 3, "maxLength": 1000 },
+        "isPublic": { "type": "boolean" },
+        "adminReply": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "authorName",
+        "subject",
+        "category",
+        "rating",
+        "comment",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -193,6 +230,10 @@
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Trusted admin role documents."
+    },
+    "/appReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/AppReview" },
+      "description": "Public teacher star ratings, reviews, and feedback with optional Admin replies."
     }
   }
 }

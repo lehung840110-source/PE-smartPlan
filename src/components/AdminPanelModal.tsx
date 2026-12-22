@@ -277,7 +277,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         : limitWeeks && limitWeeks > 4
         ? `Tài khoản của thầy/cô đã được mở hạn mức sử dụng lên ${limitWeeks} tuần.`
         : 'Tài khoản của thầy/cô đang có hạn mức trải nghiệm tiêu chuẩn 4 tuần.';
-    return `Kính chào thầy/cô ${teacherName},\n\nTrân trọng cảm ơn thầy/cô đã đăng nhập và trải nghiệm phần mềm Smart Plan 2.0 (Hỗ trợ soạn Kế hoạch bài dạy 5 bộ môn chuẩn GDPT 2018 - CV 2345: Âm nhạc, Mỹ thuật, Lịch sử & Địa lí, Tự nhiên & Xã hội, Đạo đức).\n\n${quotaText}\nNếu cần hỗ trợ thêm về mẫu giáo án 2 cột, đồng bộ Google Drive hoặc mở rộng hạn mức sử dụng, thầy/cô cứ phản hồi lại thư này nhé.\n\nTrân trọng,\nBan Quản Trị Smart Plan 2.0`;
+    return `Kính chào thầy/cô ${teacherName},\n\nTrân trọng cảm ơn thầy/cô đã đăng nhập và trải nghiệm phần mềm Smart Plan 2.0 tại địa chỉ chính thức https://smartplan.pro.vn (Hỗ trợ soạn Kế hoạch bài dạy 5 bộ môn chuẩn GDPT 2018 - CV 2345: Âm nhạc, Mỹ thuật, Lịch sử & Địa lí, Tự nhiên & Xã hội, Đạo đức).\n\n${quotaText}\nNếu cần hỗ trợ thêm về mẫu giáo án 2 cột, đồng bộ Google Drive hoặc mở rộng hạn mức sử dụng, thầy/cô vui lòng phản hồi qua hộp thư chính thức: quantri@smartplan.pro.vn.\n\nTrân trọng,\nBan Quản Trị Smart Plan 2.0\nWebsite: https://smartplan.pro.vn | Email: quantri@smartplan.pro.vn`;
   };
 
   const handleOpenGmailCompose = async (targetUsers: UserProfileRecord[]) => {
@@ -324,12 +324,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const handleCopyZaloMessage = (target?: UserProfileRecord) => {
     const msg = target
-      ? `Chào thầy/cô ${target.displayName}! Trân trọng cảm ơn thầy/cô đã đồng hành cùng Smart Plan 2.0 (5 bộ môn GDPT 2018 chuẩn CV 2345). ${
+      ? `Chào thầy/cô ${target.displayName}! Trân trọng cảm ơn thầy/cô đã đồng hành cùng Smart Plan 2.0 tại https://smartplan.pro.vn (5 bộ môn GDPT 2018 chuẩn CV 2345). ${
           (target.weeklyLimit || 4) >= 900
             ? 'Tài khoản của thầy/cô đã được mở VIP không giới hạn tuần sử dụng.'
             : `Hạn mức hiện tại của thầy/cô là ${target.weeklyLimit || 4} tuần.`
-        } Chúc thầy/cô soạn giảng nhẹ nhàng và hiệu quả!`
-      : `Trân trọng cảm ơn quý thầy/cô đã đồng hành cùng Smart Plan 2.0 (Âm nhạc · Mỹ thuật · Lịch sử & Địa lí · TN&XH · Đạo đức chuẩn GDPT 2018). Chúc quý thầy/cô soạn giảng nhẹ nhàng và hiệu quả!`;
+        } Liên hệ hỗ trợ chính thức: quantri@smartplan.pro.vn. Chúc thầy/cô soạn giảng nhẹ nhàng và hiệu quả!`
+      : `Trân trọng cảm ơn quý thầy/cô đã đồng hành cùng Smart Plan 2.0 tại https://smartplan.pro.vn (Âm nhạc · Mỹ thuật · Lịch sử & Địa lí · TN&XH · Đạo đức chuẩn GDPT 2018). Hỗ trợ: quantri@smartplan.pro.vn.`;
     navigator.clipboard?.writeText(msg).then(() => {
       showToast(
         target
